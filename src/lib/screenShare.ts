@@ -239,10 +239,19 @@ if (typeof window !== "undefined") {
   ).macacallDesktop?.shareSource;
   api?.onPicked((src) => {
     lastPicked = {
-      name: String(src?.name ?? "").slice(0, 80),
+      name: ptName(String(src?.name ?? "")).slice(0, 80),
       icon: typeof src?.icon === "string" && src.icon.startsWith("data:image/") ? src.icon : null,
     };
   });
+}
+
+// Nome em inglês que vem do Windows/Electron ("Screen 1") vira português.
+function ptName(name: string) {
+  const t = name.trim();
+  const m = /^Screen\s*(\d+)$/i.exec(t);
+  if (m) return `Tela ${m[1]}`;
+  if (/^entire screen$/i.test(t)) return "Tela inteira";
+  return t;
 }
 
 function setLabel(slot: 1 | 2, label: ScreenLabel | null) {

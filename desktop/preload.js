@@ -29,6 +29,10 @@ contextBridge.exposeInMainWorld("macacallDesktop", {
       return () => ipcRenderer.removeListener("share-source-picked", listener);
     },
   },
+  // "Copiar imagem" do chat (clipboard do sistema).
+  clipboard: {
+    writeImage: (dataUrl) => ipcRenderer.invoke("clipboard-write-image", dataUrl),
+  },
   // Traz a janela pra frente (clique na notificação de menção).
   focusWindow: () => ipcRenderer.send("focus-main-window"),
   // Overlay por cima do jogo (ver "Overlay" em main.js).

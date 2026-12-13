@@ -98,8 +98,10 @@ do app** -- o resto é secundário.
     som `mention` e, se a janela não estiver em foco, recebe notificação do
     sistema (no desktop precisa do `app.setAppUserModelId`). A permissão de
     notificação é pedida no primeiro foco na caixa de texto.
-  - **Imagem no chat**: botão direito abre Copiar (vira PNG pra
-    área de transferência), Salvar e Abrir. O Electron não tem menu nativo.
+  - **Imagem no chat**: botão direito abre Copiar (vira PNG; no desktop vai
+    pelo clipboard do Windows via IPC `clipboard-write-image`, porque o
+    Electron negava a permissão `clipboard-sanitized-write`, agora liberada
+    também), Salvar e Abrir. O Electron não tem menu nativo.
   - **Rolagem**: a lista fica "grudada no fim" (`stickRef`, ligado quando
     está a menos de 60 px do fim). Mensagem nova ou anexo que carregou
     depois (ResizeObserver no conteúdo) rolam até o fim; mensagem sua sempre
@@ -129,7 +131,7 @@ do app** -- o resto é secundário.
   desktop manda `share-source-picked` ao escolher no seletor), botões
   Câmera e Transmitir; com transmissão, menu Parar / Alterar (troca a fonte
   na mesma faixa com `replaceTrack`) / Transmitir outra tela / Qualidade
-  (aplica ao vivo nas duas) / Compartilhar áudio (muta/desmuta; no desktop
+  (aplica ao vivo nas duas; nomes "Screen 1" do Electron viram "Tela 1") / Compartilhar áudio (muta/desmuta; no desktop
   liga mesmo se começou sem).
   O botão de transmissão da barra da call, com transmissão rolando, abre o
   mesmo menu em versão curta (`ShareMenu basic`: parar / alterar / outra

@@ -5,6 +5,7 @@ const {
   Menu,
   shell,
   nativeImage,
+  clipboard,
   ipcMain,
   desktopCapturer,
   globalShortcut,
@@ -60,7 +61,9 @@ if (!gotSingleInstanceLock) {
             permission === "display-capture" ||
             // Botão de tela cheia da transmissão (requestFullscreen) -- sem
             // isso o Electron negava e o botão não fazia nada.
-            permission === "fullscreen",
+            permission === "fullscreen" ||
+            // "Copiar imagem" do chat (navigator.clipboard.write).
+            permission === "clipboard-sanitized-write",
         );
       },
     );
@@ -76,7 +79,8 @@ if (!gotSingleInstanceLock) {
         permission === "notifications" ||
         permission === "media" ||
         permission === "display-capture" ||
-        permission === "fullscreen",
+        permission === "fullscreen" ||
+        permission === "clipboard-sanitized-write",
     );
 
     // A regular Chrome browser shows its own screen/window picker for
@@ -101,7 +105,7 @@ if (!gotSingleInstanceLock) {
             ? choice.source.appIcon.resize({ width: 32, height: 32 }).toDataURL()
             : null;
           mainWindow?.webContents.send("share-source-picked", {
-            name: choice.source.name,
+            name: ptSourceName(choice.source.name),
             icon,
             kind: choice.source.id.startsWith("screen:") ? "screen" : "window",
           });
@@ -285,6 +289,15 @@ function updateButtonScript(titleBarHeight) {
   })();`;
 }
 
+// O Electron dá nome em inglês pras telas ("Screen 1", "Entire Screen").
+function ptSourceName(name) {
+  const n = String(name || "");
+  const m = /^Screen\s*(\d+)$/i.exec(n.trim());
+  if (m) return `Tela ${m[1]}`;
+  if (/^entire screen$/i.test(n.trim())) return "Tela inteira";
+  return n;
+}
+
 // Janelas auxiliares (seletor de tela, diálogos) abrem centralizadas sobre a
 // janela do MacaCall -- sem isso o Windows põe no monitor principal, que com
 // 2 monitores pode ser o outro.
@@ -313,7 +326,7 @@ async function pickScreenSource({ withAudio }) {
   ]);
   const sources = rawSources.map((s) => ({
     id: s.id,
-    name: s.name,
+    name: ptSourceName(s.name),
     kind: s.id.startsWith("screen:") ? "screen" : "window",
     thumbnail: s.thumbnail.toDataURL(),
     icon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : null,
@@ -886,6 +899,17 @@ function refreshOverlay() {
 }
 
 const OVERLAY_CORNERS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
+
+// "Copiar imagem" do chat pelo clipboard do próprio Windows (o do navegador
+// depende de permissão e de foco). Recebe a imagem como data URL.
+ipcMain.handle("clipboard-write-image", (event, dataUrl) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/") || dataUrl.length > 40_000_000) return false;
+  const img = nativeImage.createFromDataURL(dataUrl);
+  if (img.isEmpty()) return false;
+  clipboard.writeImage(img);
+  return true;
+});
 
 ipcMain.on("focus-main-window", (event) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return;

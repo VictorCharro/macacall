@@ -115,20 +115,40 @@ export function ChatAttachment({ file }: { file: ChatFile }) {
   );
 }
 
-/** Copia a imagem pra área de transferência (sempre como PNG, que é o que o
- *  navegador aceita). */
+/** Converte qualquer imagem pra PNG (o único tipo que a área de
+ *  transferência aceita em todo lugar). */
+async function toPng(blob: Blob): Promise<Blob> {
+  if (blob.type === "image/png") return blob;
+  const bmp = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bmp.width;
+  canvas.height = bmp.height;
+  canvas.getContext("2d")?.drawImage(bmp, 0, 0);
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("png"))), "image/png"),
+  );
+}
+
+function blobToDataUrl(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+/** Copia a imagem: no app desktop pelo clipboard do Windows; no navegador
+ *  pela API de clipboard. */
 async function copyImage(url: string) {
-  const blob = await (await fetch(url)).blob();
-  let png = blob;
-  if (blob.type !== "image/png") {
-    const bmp = await createImageBitmap(blob);
-    const canvas = document.createElement("canvas");
-    canvas.width = bmp.width;
-    canvas.height = bmp.height;
-    canvas.getContext("2d")?.drawImage(bmp, 0, 0);
-    png = await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("png"))), "image/png"),
-    );
+  const png = await toPng(await (await fetch(url)).blob());
+  const desk = (
+    window as unknown as {
+      macacallDesktop?: { clipboard?: { writeImage: (d: string) => Promise<boolean> } };
+    }
+  ).macacallDesktop?.clipboard;
+  if (desk) {
+    if (await desk.writeImage(await blobToDataUrl(png))) return;
   }
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
 }
