@@ -7,18 +7,12 @@
  */
 export type ChannelDef = { slug: string; name: string };
 
-export const TEXT_CHANNELS: ChannelDef[] = [
-  { slug: "geral", name: "geral" },
-  { slug: "jogos", name: "jogos" },
-  { slug: "memes", name: "memes" },
-  { slug: "links", name: "links" },
-];
+export const TEXT_CHANNELS: ChannelDef[] = [{ slug: "geral", name: "geral" }];
 
 export const VOICE_CHANNELS: ChannelDef[] = [
-  { slug: "voz-geral", name: "Geral" },
-  { slug: "jogatina", name: "Jogatina" },
-  { slug: "cinema", name: "Cinema" },
-  { slug: "reuniao", name: "Reunião" },
+  { slug: "call", name: "Call" },
+  { slug: "partido-pb", name: "Partido PB" },
+  { slug: "castigo-do-pedrao", name: "Castigo do Pedrão" },
 ];
 
 export const LOBBY_ROOM = "macacall-lobby";

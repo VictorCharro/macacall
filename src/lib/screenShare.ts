@@ -1,13 +1,17 @@
 import {
   AudioPresets,
+  LocalAudioTrack,
+  ParticipantEvent,
   Track,
   type AudioCaptureOptions,
   type LocalParticipant,
+  type LocalTrackPublication,
   type LocalVideoTrack,
   type ScreenShareCaptureOptions,
   type TrackPublishOptions,
   type VideoCodec,
 } from "livekit-client";
+import { hasDesktopAudio, startDesktopAudio, type DesktopAudioCapture } from "@/lib/desktopAudio";
 
 /**
  * "Go Live": configuração do compartilhamento de tela, escolhida por quem
@@ -188,8 +192,52 @@ export function buildScreenShareOptions(settings: ShareSettings): {
   };
 }
 
+let desktopAudio: DesktopAudioCapture | null = null;
+let republishing = false;
+
+function stopDesktopAudio(lp: LocalParticipant) {
+  const capture = desktopAudio;
+  desktopAudio = null;
+  if (!capture) return;
+  capture.stop();
+  const pub = lp.getTrackPublication(Track.Source.ScreenShareAudio);
+  if (pub?.track) lp.unpublishTrack(pub.track).catch(() => {});
+}
+
 export async function startScreenShare(lp: LocalParticipant, settings: ShareSettings) {
   const { capture, publish } = buildScreenShareOptions(settings);
+
+  // App desktop no Windows: o áudio vem do helper nativo (só os apps marcados
+  // no seletor, nunca o MacaCall), não do getDisplayMedia -- que pegaria o PC
+  // inteiro, inclusive a voz da call.
+  if (settings.audio && hasDesktopAudio()) {
+    // Continua pedindo áudio no getDisplayMedia: é isso que faz o seletor do
+    // desktop mostrar a lista de apps. O desktop não devolve áudio nenhum
+    // por ali (só o vídeo) quando o helper existe.
+    await lp.setScreenShareEnabled(true, capture, publish);
+    if (lp.getTrackPublication(Track.Source.ScreenShareAudio)) return; // desktop sem o helper
+    stopDesktopAudio(lp);
+    const audio = await startDesktopAudio().catch(() => null);
+    if (!audio) return;
+    if (!lp.isScreenShareEnabled) {
+      audio.stop();
+      return;
+    }
+    desktopAudio = audio;
+    const track = new LocalAudioTrack(audio.track, undefined, false);
+    await lp.publishTrack(track, { ...publish, source: Track.Source.ScreenShareAudio });
+
+    // Parou a tela (botão, "parar de compartilhar" do Windows, saiu da
+    // call): para a captura de áudio junto.
+    const onUnpublished = (pub: LocalTrackPublication) => {
+      if (pub.source !== Track.Source.ScreenShare || republishing) return;
+      lp.off(ParticipantEvent.LocalTrackUnpublished, onUnpublished);
+      stopDesktopAudio(lp);
+    };
+    lp.on(ParticipantEvent.LocalTrackUnpublished, onUnpublished);
+    return;
+  }
+
   await lp.setScreenShareEnabled(true, capture, publish);
 }
 
@@ -218,6 +266,11 @@ export async function applyScreenShareLive(lp: LocalParticipant, settings: Share
     .catch(() => {});
   if (capture.contentHint) track.mediaStreamTrack.contentHint = capture.contentHint;
 
-  await lp.unpublishTrack(track, false);
-  await lp.publishTrack(track, { ...publish, source: Track.Source.ScreenShare });
+  republishing = true;
+  try {
+    await lp.unpublishTrack(track, false);
+    await lp.publishTrack(track, { ...publish, source: Track.Source.ScreenShare });
+  } finally {
+    republishing = false;
+  }
 }

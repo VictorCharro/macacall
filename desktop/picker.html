@@ -83,6 +83,27 @@
     color: #b5bac1;
   }
   button:hover { color: #fff; }
+  .source.selected { border-color: #5865f2; background: #35373c; }
+  .audio {
+    max-height: 180px;
+    overflow-y: auto;
+    margin: 0 20px 10px;
+    padding: 10px 12px;
+    background: #2b2d31;
+    border-radius: 8px;
+    -webkit-app-region: no-drag;
+  }
+  .audio h2 { font-size: 13px; margin: 0 0 2px; color: #fff; }
+  .audio label {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: #dbdee1; padding: 5px 2px; cursor: pointer;
+  }
+  .audio label.fixed { color: #949ba4; cursor: default; }
+  .audio .tag { margin-left: auto; font-size: 11px; color: #949ba4; }
+  .audio input { width: 16px; height: 16px; accent-color: #5865f2; }
+  .primary { background: #5865f2; color: #fff; }
+  .primary:disabled { opacity: .5; cursor: default; }
+  .primary:hover:not(:disabled) { background: #4752c4; color: #fff; }
 </style>
 </head>
 <body>
@@ -91,29 +112,91 @@
     <p>Escolha uma tela ou janela pra compartilhar</p>
   </div>
   <div class="grid" id="grid"></div>
+  <div class="audio" id="audio" hidden>
+    <h2>Compartilhar som dos seguintes apps</h2>
+    <p>Desmarque um app pra deixar o som dele fora da transmissão. Você continua ouvindo normalmente.</p>
+    <div id="apps"></div>
+  </div>
   <div class="actions">
     <button id="cancel">Cancelar</button>
+    <button id="go" class="primary" disabled>Transmitir</button>
   </div>
 
   <script>
-    document.getElementById("cancel").onclick = () => window.pickerAPI.cancel();
+    let selected = null;
+    let audioApps = null;
+    const go = document.getElementById("go");
 
-    window.pickerAPI.onSources((sources) => {
+    document.getElementById("cancel").onclick = () => window.pickerAPI.cancel();
+    go.onclick = () => {
+      if (!selected) return;
+      const muted = audioApps
+        ? [...document.querySelectorAll("#apps input[data-key]")]
+            .filter((input) => !input.checked)
+            .map((input) => input.dataset.key)
+        : null;
+      window.pickerAPI.choose(selected, muted);
+    };
+
+    function text(tag, className, value) {
+      const el = document.createElement(tag);
+      if (className) el.className = className;
+      el.textContent = value;
+      return el;
+    }
+
+    window.pickerAPI.onSources((data) => {
+      const sources = data.sources || [];
+      audioApps = data.audioApps;
       const grid = document.getElementById("grid");
       if (!sources.length) {
-        grid.innerHTML = '<div class="empty">Nenhuma tela ou janela encontrada.</div>';
-        return;
+        grid.appendChild(text("div", "empty", "Nenhuma tela ou janela encontrada."));
       }
       sources.forEach((source) => {
         const btn = document.createElement("button");
         btn.className = "source";
-        btn.innerHTML = `
-          <img class="thumb" src="${source.thumbnail}" alt="" />
-          <div class="name">${source.name}</div>
-        `;
-        btn.onclick = () => window.pickerAPI.choose(source.id);
+        const img = document.createElement("img");
+        img.className = "thumb";
+        img.src = source.thumbnail;
+        img.alt = "";
+        btn.appendChild(img);
+        btn.appendChild(text("div", "name", source.name));
+        btn.onclick = () => {
+          document.querySelectorAll(".source.selected").forEach((el) => el.classList.remove("selected"));
+          btn.classList.add("selected");
+          selected = source.id;
+          go.disabled = false;
+        };
+        btn.ondblclick = () => go.click();
         grid.appendChild(btn);
       });
+
+      if (audioApps) {
+        document.getElementById("audio").hidden = false;
+        const list = document.getElementById("apps");
+        const self = document.createElement("label");
+        self.className = "fixed";
+        const selfBox = document.createElement("input");
+        selfBox.type = "checkbox";
+        selfBox.disabled = true;
+        self.appendChild(selfBox);
+        self.appendChild(text("span", "", "MacaCall (voz da call)"));
+        self.appendChild(text("span", "tag", "sempre sem som"));
+        list.appendChild(self);
+        if (!audioApps.length) {
+          list.appendChild(text("p", "", "Nenhum outro app tocando som agora. Os que começarem a tocar entram sozinhos."));
+        }
+        audioApps.forEach((app) => {
+          const row = document.createElement("label");
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.checked = app.checked;
+          box.dataset.key = app.key;
+          row.appendChild(box);
+          row.appendChild(text("span", "", app.name));
+          list.appendChild(row);
+        });
+      }
     });
   </script>
 </body>

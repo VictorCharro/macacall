@@ -1,6 +1,6 @@
 {
   "name": "macacall-desktop",
-  "version": "1.0.6",
+  "version": "1.1.0",
   "private": true,
   "description": "MacaCall desktop shell -- a native window around https://macacall.vercel.app, same idea as Discord's own Electron client.",
   "main": "main.js",
@@ -28,7 +28,9 @@
     "publish": {
       "provider": "github",
       "owner": "VictorCharro",
-      "repo": "macacall"
+      "repo": "macacall",
+      "tagNamePrefix": "desktop-v",
+      "releaseType": "release"
     },
     "win": {
       "target": "nsis",
@@ -41,7 +43,13 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "artifactName": "${productName}-Setup-${version}.${ext}"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "native/macacall-audiocap.exe",
+        "to": "native/macacall-audiocap.exe"
+      }
+    ]
   },
   "dependencies": {
     "electron-updater": "^6.8.9"

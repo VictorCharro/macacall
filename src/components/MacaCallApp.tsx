@@ -113,7 +113,7 @@ function AppShell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(true);
 
-  // Link direto: /?canal=jogatina abre aquele canal.
+  // Link direto: /?canal=call abre aquele canal.
   useEffect(() => {
     const canal = new URLSearchParams(window.location.search).get("canal");
     if (canal && (isVoice(canal) || TEXT_CHANNELS.some((c) => c.slug === canal))) {

@@ -1,0 +1,40 @@
+# Gera o instalador do app desktop no Windows e publica no GitHub Releases
+# (é de lá que o auto-update do app baixa a versão nova).
+# Dispara ao subir uma tag "desktop-v*" (ex.: desktop-v1.1.0), que tem que
+# bater com o "version" de desktop/package.json.
+name: Desktop release
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compilar o helper de áudio (MSVC)
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && cl /nologo /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE native\audiocap.cpp /Fe:native\macacall-audiocap.exe /link ole32.lib mmdevapi.lib version.lib uuid.lib"
+          if (!(Test-Path native\macacall-audiocap.exe)) { exit 1 }
+
+      - run: npm install --no-audit --no-fund
+
+      - name: Gerar e publicar o instalador
+        run: npx electron-builder --win --x64 --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

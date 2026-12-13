@@ -9,6 +9,8 @@ const {
   desktopCapturer,
 } = require("electron");
 const path = require("path");
+const fs = require("fs");
+const { execFile, spawn } = require("child_process");
 const { autoUpdater } = require("electron-updater");
 
 const APP_URL = "https://macacall.vercel.app";
@@ -79,17 +81,27 @@ if (!gotSingleInstanceLock) {
     // side. desktopCapturer + our own picker window works the same way on
     // every supported OS/Electron combo instead of depending on that.
     mainWindow.webContents.session.setDisplayMediaRequestHandler(
-      async (_request, callback) => {
-        const source = await pickScreenSource();
-        if (!source) {
+      async (request, callback) => {
+        const choice = await pickScreenSource({ withAudio: Boolean(request.audioRequested) });
+        if (!choice) {
           callback({});
           return;
         }
+        if (canCaptureAppAudio()) {
+          // Áudio vem do nosso helper nativo (só os apps escolhidos, nunca o
+          // próprio MacaCall), não do loopback do Electron -- o site pede
+          // pelo window.macacallDesktop.systemAudio depois que a tela começa.
+          callback({ video: choice.source });
+          return;
+        }
         callback({
-          video: source,
-          // Only a full screen (not a specific window) can carry system
-          // audio on Windows via Electron's "loopback" pseudo-device.
-          audio: source.id.startsWith("screen:") ? "loopback" : undefined,
+          video: choice.source,
+          // Sem o helper (não-Windows): loopback do sistema inteiro, só pra
+          // tela cheia -- é o comportamento antigo.
+          audio:
+            request.audioRequested && choice.source.id.startsWith("screen:")
+              ? "loopback"
+              : undefined,
         });
       },
     );
@@ -104,6 +116,7 @@ if (!gotSingleInstanceLock) {
 
   app.on("before-quit", () => {
     isQuitting = true;
+    stopAppAudio();
   });
 
   app.on("window-all-closed", () => {
@@ -245,19 +258,28 @@ function updateButtonScript(titleBarHeight) {
   })();`;
 }
 
-// Lists available screens/windows and shows a small themed picker
-// (picker.html + picker-preload.js) for the user to choose one, resolving
-// to the chosen DesktopCapturerSource or null if cancelled/closed.
-async function pickScreenSource() {
-  const rawSources = await desktopCapturer.getSources({
-    types: ["screen", "window"],
-    thumbnailSize: { width: 480, height: 270 },
-  });
+// Lists available screens/windows (and, on Windows with the helper, the apps
+// currently playing sound) and shows a small themed picker (picker.html +
+// picker-preload.js). Resolves to { source } or null if cancelled/closed.
+// The app checkboxes are remembered (audio-prefs.json) and used by
+// startAppAudio() when the site asks for the share's audio.
+async function pickScreenSource({ withAudio }) {
+  const [rawSources, apps] = await Promise.all([
+    desktopCapturer.getSources({
+      types: ["screen", "window"],
+      thumbnailSize: { width: 480, height: 270 },
+    }),
+    withAudio && canCaptureAppAudio() ? listAudioApps() : Promise.resolve(null),
+  ]);
   const sources = rawSources.map((s) => ({
     id: s.id,
     name: s.name,
     thumbnail: s.thumbnail.toDataURL(),
   }));
+  const muted = new Set(loadAudioPrefs().mutedExes);
+  const audioApps = apps
+    ? apps.map((a) => ({ key: a.key, name: a.name, checked: !muted.has(a.key) }))
+    : null;
 
   return new Promise((resolve) => {
     let settled = false;
@@ -269,7 +291,7 @@ async function pickScreenSource() {
 
     const picker = new BrowserWindow({
       width: 820,
-      height: 600,
+      height: 640,
       parent: mainWindow ?? undefined,
       modal: !!mainWindow,
       resizable: false,
@@ -289,14 +311,24 @@ async function pickScreenSource() {
     picker.loadFile(path.join(__dirname, "picker.html"));
 
     picker.once("ready-to-show", () => {
-      picker.webContents.send("picker-sources", sources);
+      picker.webContents.send("picker-sources", { sources, audioApps });
       picker.show();
     });
 
-    function onResponse(event, sourceId) {
+    function onResponse(event, response) {
       if (event.sender !== picker.webContents) return;
       ipcMain.removeListener("picker-response", onResponse);
-      settle(sourceId ? rawSources.find((s) => s.id === sourceId) ?? null : null);
+      const source = response?.sourceId
+        ? rawSources.find((s) => s.id === response.sourceId) ?? null
+        : null;
+      if (source && audioApps && Array.isArray(response.mutedExes)) {
+        // Guarda o que foi desmarcado (inclusive apps que não estão abertos
+        // agora continuam desmarcados da última vez).
+        const visible = new Set(audioApps.map((a) => a.key));
+        const keep = [...muted].filter((k) => !visible.has(k));
+        saveAudioPrefs({ mutedExes: [...keep, ...response.mutedExes.map(String)] });
+      }
+      settle(source ? { source } : null);
       picker.close();
     }
     ipcMain.on("picker-response", onResponse);
@@ -307,6 +339,171 @@ async function pickScreenSource() {
     });
   });
 }
+
+// ---------------------------------------------------------------------------
+// Áudio da transmissão só dos apps escolhidos (Windows).
+//
+// O helper nativo (native/macacall-audiocap.exe, fonte em native/audiocap.cpp)
+// usa o "process loopback" do Windows: captura o som de um processo (e
+// filhos) ou de tudo menos um processo. O Electron/Chromium não expõem isso
+// -- o "loopback" deles pega a mistura inteira do PC, inclusive a voz da
+// call, que volta como eco pra quem assiste.
+//
+// Dois modos:
+//  - nada desmarcado no seletor: UM helper "exclude <pid do MacaCall>" =
+//    todo o som do PC menos o próprio MacaCall (a call nunca vaza).
+//  - algum app desmarcado: o Windows só aceita UM processo por captura, então
+//    "tudo menos MacaCall e Discord" não dá pra pedir. Aí roda um helper
+//    "include <pid>" pra cada processo marcado que está tocando som, e o site
+//    mistura. Reescaneia a cada 4s pra pegar app que começou a tocar depois.
+// O PCM (s16le, 48 kHz, estéreo) vai pro site por IPC; o site transforma em
+// MediaStreamTrack (src/lib/desktopAudio.ts) e publica como áudio da tela.
+// ---------------------------------------------------------------------------
+
+function audiocapPath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "native", "macacall-audiocap.exe")
+    : path.join(__dirname, "native", "macacall-audiocap.exe");
+}
+
+function canCaptureAppAudio() {
+  return process.platform === "win32" && fs.existsSync(audiocapPath());
+}
+
+const AUDIO_PREFS_PATH = () => path.join(app.getPath("userData"), "audio-prefs.json");
+
+function loadAudioPrefs() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(AUDIO_PREFS_PATH(), "utf8"));
+    return { mutedExes: Array.isArray(raw.mutedExes) ? raw.mutedExes.map(String) : [] };
+  } catch {
+    return { mutedExes: [] };
+  }
+}
+
+function saveAudioPrefs(prefs) {
+  try {
+    fs.writeFileSync(AUDIO_PREFS_PATH(), JSON.stringify(prefs));
+  } catch {
+    // sem onde salvar: só não lembra da escolha
+  }
+}
+
+function ownPids() {
+  return new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
+}
+
+// Processos com sessão de áudio, agrupados por executável (o Chrome, por
+// exemplo, toca som de um processo filho -- todos viram "Google Chrome").
+// O próprio MacaCall nunca aparece: ele está sempre fora da transmissão.
+function listAudioApps() {
+  return new Promise((resolve) => {
+    execFile(audiocapPath(), ["--list"], { windowsHide: true, timeout: 5000 }, (err, stdout) => {
+      if (err) return resolve([]);
+      let rows = [];
+      try {
+        rows = JSON.parse(stdout);
+      } catch {
+        return resolve([]);
+      }
+      const mine = ownPids();
+      const ownExe = path.basename(process.execPath).toLowerCase();
+      const byExe = new Map();
+      for (const row of rows) {
+        const key = String(row.exe || "").toLowerCase();
+        if (!key || mine.has(row.pid) || key === ownExe) continue;
+        const entry = byExe.get(key) ?? { key, name: row.name || row.exe, pids: [] };
+        entry.pids.push(row.pid);
+        byExe.set(key, entry);
+      }
+      resolve([...byExe.values()].sort((a, b) => a.name.localeCompare(b.name)));
+    });
+  });
+}
+
+let audioSession = null;
+
+function stopAppAudio() {
+  if (!audioSession) return;
+  clearInterval(audioSession.rescan);
+  for (const child of audioSession.children.values()) {
+    try {
+      child.stdin.end();
+      child.kill();
+    } catch {
+      // já saiu
+    }
+  }
+  audioSession = null;
+}
+
+function spawnCapture(session, mode, pid) {
+  const id = `${mode}-${pid}`;
+  if (session.children.has(id)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const child = spawn(audiocapPath(), ["--capture", mode, String(pid)], {
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    session.children.set(id, child);
+    let ready = false;
+    const timer = setTimeout(() => resolve(false), 5000);
+    child.stderr.on("data", (d) => {
+      if (!ready && d.toString().includes("READY")) {
+        ready = true;
+        clearTimeout(timer);
+        resolve(true);
+      }
+    });
+    child.stdout.on("data", (chunk) => {
+      if (audioSession !== session || !session.sender || session.sender.isDestroyed()) return;
+      session.sender.send("sysaudio-data", id, chunk);
+    });
+    child.on("exit", () => {
+      clearTimeout(timer);
+      session.children.delete(id);
+      if (!ready) resolve(false);
+      if (audioSession === session && session.sender && !session.sender.isDestroyed()) {
+        session.sender.send("sysaudio-stream-ended", id);
+      }
+    });
+    child.on("error", () => {
+      clearTimeout(timer);
+      session.children.delete(id);
+      resolve(false);
+    });
+  });
+}
+
+async function startAppAudio(sender) {
+  stopAppAudio();
+  if (!canCaptureAppAudio()) return false;
+  const session = { sender, children: new Map(), rescan: null };
+  audioSession = session;
+  const muted = new Set(loadAudioPrefs().mutedExes);
+
+  if (muted.size === 0) {
+    // Tudo menos o MacaCall (e os processos filhos dele, onde o Chromium
+    // toca o áudio de verdade).
+    return spawnCapture(session, "exclude", process.pid);
+  }
+
+  const includeAll = async () => {
+    const apps = await listAudioApps();
+    if (audioSession !== session) return;
+    await Promise.all(
+      apps
+        .filter((a) => !muted.has(a.key))
+        .flatMap((a) => a.pids.map((pid) => spawnCapture(session, "include", pid))),
+    );
+  };
+  await includeAll();
+  session.rescan = setInterval(() => void includeAll(), 4000);
+  return true;
+}
+
+ipcMain.handle("sysaudio-start", (event) => startAppAudio(event.sender));
+ipcMain.on("sysaudio-stop", () => stopAppAudio());
 
 // Native dialog.showMessageBox is the plain OS-styled box -- looks nothing
 // like the app. This is our own small themed window instead (dialog.html +
