@@ -38,6 +38,9 @@ import {
   VolumeX,
   Eye,
   EyeOff,
+  ChevronDown,
+  ChevronUp,
+  Users,
   Check,
 } from "lucide-react";
 import { useCall } from "@/components/CallProvider";
@@ -113,6 +116,7 @@ export function CallInterface({
   );
 
   const [screensOnly, setScreensOnly] = useScreensOnly();
+  const [stripHidden, setStripHidden] = useStoredFlag("macacall-hide-strip");
   const allStageItems: StageItem[] = [
     ...videoTracks.map((t) => ({
       key: `${t.participant.identity}:${t.source}`,
@@ -206,7 +210,7 @@ export function CallInterface({
   // fica com o que deixa os tiles (16:9) maiores.
   const tileSize = bestTileSize(stageItems.length, stageSize.width, stageSize.height, 16);
   const stageContent = spotlightItem ? (
-    <div className="flex h-full flex-col gap-3">
+    <div className="group/stage flex h-full flex-col gap-2">
       <Tile
         trackRef={spotlightItem.trackRef}
         participant={spotlightItem.trackRef ? undefined : spotlightItem.participant}
@@ -221,6 +225,20 @@ export function CallInterface({
         focusHint="Clique pra voltar à grade"
       />
       {otherItems.length > 0 && (
+        // Igual ao Discord: setinha embaixo do destaque esconde/mostra a
+        // faixa de quadros pequenos pra transmissão ficar maior.
+        <button
+          type="button"
+          onClick={() => setStripHidden(!stripHidden)}
+          title={stripHidden ? "Mostrar participantes" : "Esconder participantes"}
+          aria-label={stripHidden ? "Mostrar participantes" : "Esconder participantes"}
+          className="mx-auto flex shrink-0 items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-white/80 opacity-0 transition hover:bg-black/70 hover:text-white focus-visible:opacity-100 group-hover/stage:opacity-100"
+        >
+          {stripHidden ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          <Users className="h-3.5 w-3.5" />
+        </button>
+      )}
+      {otherItems.length > 0 && !stripHidden && (
         <div className="flex shrink-0 gap-3 overflow-x-auto py-1">
           {otherItems.map((i) => (
             <Tile
@@ -1034,4 +1052,18 @@ function bestTileSize(count: number, width: number, height: number, gap: number)
     if (w > best.width) best = { width: Math.floor(w), height: Math.floor((w * 9) / 16) };
   }
   return best.width > 0 ? best : null;
+}
+
+function useStoredFlag(key: string): [boolean, (value: boolean) => void] {
+  const [value, setValue] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem(key) === "1";
+  });
+  return [
+    value,
+    (next: boolean) => {
+      setValue(next);
+      localStorage.setItem(key, next ? "1" : "0");
+    },
+  ];
 }
