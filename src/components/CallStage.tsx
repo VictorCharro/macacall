@@ -95,7 +95,11 @@ export function CallInterface({
   const participants = useParticipants();
   // Câmera desligada continua publicada (só "mutada") -- sem esse filtro o
   // tile ficava preto em vez de voltar pro avatar.
-  const videoTracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare]).filter(
+  // onlySubscribed: false -- tela que você ainda não está assistindo não é
+  // assinada (lib/watching.ts), e sem isso ela nem aparecia como prévia.
+  const videoTracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare], {
+    onlySubscribed: false,
+  }).filter(
     (t) =>
       t.source === Track.Source.ScreenShare ||
       (t.publication && !t.publication.isMuted && t.publication.track),
