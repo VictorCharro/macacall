@@ -24,13 +24,14 @@ import {
   type DeviceKind,
   type DevicePreferences,
 } from "@/lib/devicePreferences";
+import { getIdentity, loadDisplayName } from "@/lib/identity";
 
 export type { DeviceKind, DevicePreferences };
 
 // The actual `@livekit/components-react` tree (+ its CSS + livekit-client's
 // heavier runtime pieces) only loads once someone actually joins a call,
 // instead of every visitor paying for that bundle on first load of
-// anything under /bandos. See CallLiveKitSession.tsx.
+// the app. See CallLiveKitSession.tsx.
 const CallLiveKitSession = dynamic(() => import("@/components/CallLiveKitSession"), {
   ssr: false,
 });
@@ -171,7 +172,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         const res = await fetch("/api/livekit/token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ roomId }),
+          body: JSON.stringify({
+            roomId,
+            name: loadDisplayName(),
+            identity: getIdentity(),
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "Falha ao entrar na call");

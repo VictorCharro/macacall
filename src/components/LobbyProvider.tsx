@@ -1,0 +1,385 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  ConnectionState,
+  Room,
+  RoomEvent,
+  type Participant,
+  type TextStreamReader,
+} from "livekit-client";
+import { LOBBY_ROOM } from "@/lib/rooms";
+import { getIdentity, loadDisplayName } from "@/lib/identity";
+
+/**
+ * O "servidor" inteiro sem banco de dados: todo mundo com o site aberto fica
+ * conectado numa sala invisível do LiveKit (LOBBY_ROOM), sem áudio/vídeo.
+ * Dela saem:
+ *  - lista de membros online (participantes da sala);
+ *  - quem está em qual canal de voz, mudo, ensurdecido, transmitindo
+ *    (atributos que cada um seta no próprio participante);
+ *  - chat dos canais de texto (text streams do LiveKit, tópico "mc-chat").
+ *
+ * Histórico do chat: cada navegador guarda as últimas mensagens no
+ * localStorage, e quando alguém entra, quem está online há mais tempo manda
+ * o histórico pra ele (tópico "mc-history"). Se todo mundo sair e ninguém
+ * tiver o histórico salvo, ele some -- é o preço de não ter banco.
+ */
+
+export type ChatMessage = {
+  id: string;
+  channel: string;
+  text: string;
+  ts: number;
+  from: string;
+  name: string;
+};
+
+export type Member = {
+  identity: string;
+  name: string;
+  isLocal: boolean;
+  voice: string | null;
+  sharing: boolean;
+  micMuted: boolean;
+  deafened: boolean;
+};
+
+export type Presence = {
+  voice: string;
+  sharing: string;
+  mic: string;
+  deaf: string;
+};
+
+type LobbyValue = {
+  connected: boolean;
+  error: string | null;
+  localIdentity: string;
+  members: Member[];
+  messages: Record<string, ChatMessage[]>;
+  unread: Record<string, number>;
+  activeChannel: string;
+  setActiveChannel: (slug: string) => void;
+  send: (channel: string, text: string) => void;
+  setPresence: (presence: Partial<Presence>) => void;
+  rename: (name: string) => void;
+};
+
+const LobbyContext = createContext<LobbyValue | null>(null);
+
+export function useLobby() {
+  const ctx = useContext(LobbyContext);
+  if (!ctx) throw new Error("useLobby must be used inside LobbyProvider");
+  return ctx;
+}
+
+const CHAT_TOPIC = "mc-chat";
+const HISTORY_TOPIC = "mc-history";
+const STORAGE_KEY = "macacall-chat";
+const PER_CHANNEL = 150;
+export const MESSAGE_MAX = 2000;
+
+function loadStoredMessages(): Record<string, ChatMessage[]> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function isChatMessage(m: unknown): m is ChatMessage {
+  if (!m || typeof m !== "object") return false;
+  const x = m as Record<string, unknown>;
+  return (
+    typeof x.id === "string" &&
+    typeof x.channel === "string" &&
+    typeof x.text === "string" &&
+    typeof x.ts === "number" &&
+    typeof x.from === "string" &&
+    typeof x.name === "string" &&
+    x.text.length <= MESSAGE_MAX
+  );
+}
+
+/** Junta mensagens novas nas que já existem, sem repetir e em ordem. */
+function merge(
+  prev: Record<string, ChatMessage[]>,
+  incoming: ChatMessage[],
+): Record<string, ChatMessage[]> {
+  const next = { ...prev };
+  const touched = new Set<string>();
+  for (const msg of incoming) {
+    const list = next[msg.channel] ?? [];
+    if (list.some((m) => m.id === msg.id)) continue;
+    next[msg.channel] = [...list, msg];
+    touched.add(msg.channel);
+  }
+  for (const channel of touched) {
+    next[channel] = next[channel].sort((a, b) => a.ts - b.ts).slice(-PER_CHANNEL);
+  }
+  return touched.size > 0 ? next : prev;
+}
+
+function toMember(p: Participant): Member {
+  const a = p.attributes ?? {};
+  return {
+    identity: p.identity,
+    name: p.name || "Macaco",
+    isLocal: p.isLocal,
+    voice: a.voice ? a.voice : null,
+    sharing: a.sharing === "1",
+    micMuted: a.mic === "0",
+    deafened: a.deaf === "1",
+  };
+}
+
+export function LobbyProvider({ children }: { children: React.ReactNode }) {
+  const [room] = useState(() => new Room({ adaptiveStream: false, dynacast: false }));
+  const [connected, setConnected] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [messages, setMessages] = useState<Record<string, ChatMessage[]>>(loadStoredMessages);
+  const [unread, setUnread] = useState<Record<string, number>>({});
+  const [activeChannel, setActiveChannelState] = useState("geral");
+  const [localIdentity] = useState(() => getIdentity());
+  const activeChannelRef = useRef(activeChannel);
+  const presenceRef = useRef<Partial<Presence>>({});
+
+  const bump = useCallback(() => setVersion((v) => v + 1), []);
+
+  // Persiste o histórico localmente a cada mudança.
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
+    } catch {
+      // localStorage cheio/bloqueado: segue só em memória.
+    }
+  }, [messages]);
+
+  const receive = useCallback(
+    (incoming: ChatMessage[], countUnread: boolean) => {
+      setMessages((prev) => merge(prev, incoming));
+      if (!countUnread) return;
+      setUnread((prev) => {
+        const next = { ...prev };
+        for (const m of incoming) {
+          if (m.channel !== activeChannelRef.current && m.from !== localIdentity) {
+            next[m.channel] = (next[m.channel] ?? 0) + 1;
+          }
+        }
+        return next;
+      });
+    },
+    [localIdentity],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+
+    async function readJson(reader: TextStreamReader) {
+      const text = await reader.readAll();
+      return JSON.parse(text) as unknown;
+    }
+
+    room.registerTextStreamHandler(CHAT_TOPIC, async (reader, info) => {
+      try {
+        const msg = await readJson(reader);
+        // O remetente tem que ser quem diz que é.
+        if (isChatMessage(msg) && msg.from === info.identity) receive([msg], true);
+      } catch {
+        // mensagem quebrada: ignora
+      }
+    });
+    room.registerTextStreamHandler(HISTORY_TOPIC, async (reader) => {
+      try {
+        const list = await readJson(reader);
+        if (Array.isArray(list)) receive(list.filter(isChatMessage), false);
+      } catch {
+        // histórico quebrado: ignora
+      }
+    });
+
+    const onParticipantConnected = (p: Participant) => {
+      bump();
+      // Quem está há mais tempo na sala manda o histórico pro recém-chegado.
+      const mine = room.localParticipant.joinedAt?.getTime() ?? Date.now();
+      const iAmElder = [...room.remoteParticipants.values()]
+        .filter((other) => other.identity !== p.identity)
+        .every((other) => {
+          const theirs = other.joinedAt?.getTime() ?? Infinity;
+          return mine < theirs || (mine === theirs && localIdentity < other.identity);
+        });
+      if (!iAmElder) return;
+      setMessages((current) => {
+        const all = Object.values(current).flat();
+        if (all.length > 0) {
+          room.localParticipant
+            .sendText(JSON.stringify(all), {
+              topic: HISTORY_TOPIC,
+              destinationIdentities: [p.identity],
+            })
+            .catch(() => {});
+        }
+        return current;
+      });
+    };
+
+    room
+      .on(RoomEvent.ParticipantConnected, onParticipantConnected)
+      .on(RoomEvent.ParticipantDisconnected, bump)
+      .on(RoomEvent.ParticipantAttributesChanged, bump)
+      .on(RoomEvent.ParticipantNameChanged, bump)
+      .on(RoomEvent.ConnectionStateChanged, (state) => {
+        setConnected(state === ConnectionState.Connected);
+        bump();
+      })
+      .on(RoomEvent.Disconnected, () => {
+        if (!cancelled) retry = setTimeout(connect, 3000);
+      });
+
+    async function connect() {
+      if (cancelled) return;
+      try {
+        const res = await fetch("/api/livekit/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            roomId: LOBBY_ROOM,
+            name: loadDisplayName(),
+            identity: localIdentity,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Não deu pra conectar");
+        if (cancelled) return;
+        await room.connect(data.url, data.token, { autoSubscribe: false });
+        setError(null);
+        const presence = presenceRef.current;
+        if (Object.keys(presence).length > 0) {
+          await room.localParticipant
+            .setAttributes(presence as Record<string, string>)
+            .catch(() => {});
+        }
+        bump();
+      } catch (e) {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : "Não deu pra conectar");
+        retry = setTimeout(connect, 5000);
+      }
+    }
+
+    void connect();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(retry);
+      room.unregisterTextStreamHandler(CHAT_TOPIC);
+      room.unregisterTextStreamHandler(HISTORY_TOPIC);
+      room.removeAllListeners();
+      void room.disconnect();
+    };
+  }, [room, receive, bump, localIdentity]);
+
+  const members = useMemo(() => {
+    void version;
+    if (room.state !== ConnectionState.Connected) return [];
+    return [room.localParticipant, ...room.remoteParticipants.values()]
+      .map(toMember)
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  }, [room, version]);
+
+  const setActiveChannel = useCallback((slug: string) => {
+    activeChannelRef.current = slug;
+    setActiveChannelState(slug);
+    setUnread((prev) => (prev[slug] ? { ...prev, [slug]: 0 } : prev));
+  }, []);
+
+  const send = useCallback(
+    (channel: string, raw: string) => {
+      const text = raw.trim().slice(0, MESSAGE_MAX);
+      if (!text) return;
+      const msg: ChatMessage = {
+        id: crypto.randomUUID(),
+        channel,
+        text,
+        ts: Date.now(),
+        from: localIdentity,
+        name: room.localParticipant.name || loadDisplayName() || "Macaco",
+      };
+      receive([msg], false);
+      if (room.state === ConnectionState.Connected) {
+        room.localParticipant.sendText(JSON.stringify(msg), { topic: CHAT_TOPIC }).catch(() => {});
+      }
+    },
+    [room, receive, localIdentity],
+  );
+
+  const setPresence = useCallback(
+    (presence: Partial<Presence>) => {
+      const prev = presenceRef.current;
+      const changed = Object.entries(presence).some(
+        ([k, v]) => prev[k as keyof Presence] !== v,
+      );
+      if (!changed) return;
+      presenceRef.current = { ...prev, ...presence };
+      if (room.state === ConnectionState.Connected) {
+        room.localParticipant
+          .setAttributes(presence as Record<string, string>)
+          .then(bump)
+          .catch(() => {});
+      }
+    },
+    [room, bump],
+  );
+
+  const rename = useCallback(
+    (name: string) => {
+      if (room.state === ConnectionState.Connected) {
+        room.localParticipant.setName(name).then(bump).catch(() => {});
+      }
+    },
+    [room, bump],
+  );
+
+  const value = useMemo<LobbyValue>(
+    () => ({
+      connected,
+      error,
+      localIdentity,
+      members,
+      messages,
+      unread,
+      activeChannel,
+      setActiveChannel,
+      send,
+      setPresence,
+      rename,
+    }),
+    [
+      connected,
+      error,
+      localIdentity,
+      members,
+      messages,
+      unread,
+      activeChannel,
+      setActiveChannel,
+      send,
+      setPresence,
+      rename,
+    ],
+  );
+
+  return <LobbyContext.Provider value={value}>{children}</LobbyContext.Provider>;
+}

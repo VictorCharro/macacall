@@ -1,49 +1,38 @@
 import { AccessToken } from "livekit-server-sdk";
 import { NextResponse } from "next/server";
-import { createClient, getCachedUser } from "@/lib/supabase/server";
+import { cleanDisplayName, isKnownRoom } from "@/lib/rooms";
+import { isRateLimited } from "@/lib/rateLimit";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Token do LiveKit sem conta: qualquer um que abrir o site entra (o app é só
+ * pra um grupo de amigos) -- no lobby ou num dos canais de voz fixos. O `identity` é o id aleatório do navegador
+ * (lib/identity.ts), o `name` é o que a pessoa digitou.
+ */
 export async function POST(request: Request) {
-  const { roomId } = await request.json();
-
-  if (!roomId) {
-    return NextResponse.json({ error: "roomId é obrigatório" }, { status: 400 });
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  if (isRateLimited(`token:${ip}`, 30, 60 * 1000)) {
+    return NextResponse.json({ error: "Muitas tentativas, espera um pouco" }, { status: 429 });
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await getCachedUser();
+  const body = (await request.json().catch(() => ({}))) as {
+    roomId?: unknown;
+    name?: unknown;
+    identity?: unknown;
+  };
+  const room = typeof body.roomId === "string" ? body.roomId : "";
+  const name = typeof body.name === "string" ? cleanDisplayName(body.name) : "";
+  const identity = typeof body.identity === "string" ? body.identity : "";
 
-  if (!user) {
-    return NextResponse.json({ error: "não autenticado" }, { status: 401 });
+  if (!isKnownRoom(room)) {
+    return NextResponse.json({ error: "Canal não existe" }, { status: 404 });
   }
-
-  // Independent of each other -- a room is either a voice channel or a DM,
-  // never both, so there's no reason to check one and only then the other.
-  const [{ data: profile }, { data: channel }, { data: participant }] =
-    await Promise.all([
-      supabase.from("profiles").select("username").eq("id", user.id).maybeSingle(),
-      supabase
-        .from("channels")
-        .select("id")
-        .eq("id", roomId)
-        .eq("type", "voice")
-        .maybeSingle(),
-      supabase
-        .from("dm_participants")
-        .select("conversation_id")
-        .eq("conversation_id", roomId)
-        .eq("user_id", user.id)
-        .maybeSingle(),
-    ]);
-
-  const authorized = Boolean(channel) || Boolean(participant);
-
-  if (!authorized) {
-    return NextResponse.json(
-      { error: "sala não encontrada ou você não tem acesso a ela" },
-      { status: 404 },
-    );
+  if (name.length < 1) {
+    return NextResponse.json({ error: "Digita um nome pra entrar" }, { status: 400 });
+  }
+  if (!UUID_RE.test(identity)) {
+    return NextResponse.json({ error: "Identidade inválida, recarrega a página" }, { status: 400 });
   }
 
   const apiKey = process.env.LIVEKIT_API_KEY;
@@ -51,19 +40,12 @@ export async function POST(request: Request) {
   const livekitUrl = process.env.LIVEKIT_URL;
 
   if (!apiKey || !apiSecret || !livekitUrl) {
-    return NextResponse.json(
-      { error: "LiveKit ainda não foi configurado" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "LiveKit ainda não foi configurado" }, { status: 500 });
   }
 
-  const token = new AccessToken(apiKey, apiSecret, {
-    identity: user.id,
-    name: profile?.username ?? "Macaco anônimo",
-  });
-
+  const token = new AccessToken(apiKey, apiSecret, { identity, name, ttl: "12h" });
   token.addGrant({
-    room: roomId,
+    room,
     roomJoin: true,
     canPublish: true,
     canSubscribe: true,
@@ -71,8 +53,5 @@ export async function POST(request: Request) {
     canUpdateOwnMetadata: true,
   });
 
-  return NextResponse.json({
-    token: await token.toJwt(),
-    url: livekitUrl,
-  });
+  return NextResponse.json({ token: await token.toJwt(), url: livekitUrl });
 }

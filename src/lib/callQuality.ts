@@ -58,11 +58,13 @@ const PRESETS: Record<"mobile" | "desktop", Record<VideoQuality, {
     },
     auto: {
       camera: VideoPresets.h720,
-      audio: AudioPresets.music,
+      // 64 kbps Opus: voz bem mais cheia que os 48 kbps de antes, custo
+      // irrelevante numa conexão de PC. Celular segue no "music" (48 kbps).
+      audio: AudioPresets.musicHighQuality,
     },
     high: {
       camera: VideoPresets.h1080,
-      audio: AudioPresets.musicHighQuality,
+      audio: AudioPresets.musicHighQualityStereo,
     },
   },
   mobile: {

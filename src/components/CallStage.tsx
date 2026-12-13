@@ -39,139 +39,11 @@ import {
   Link2,
   Check,
 } from "lucide-react";
+import { useCall } from "@/components/CallProvider";
+import { ContextMenuPortal } from "@/components/ContextMenuPortal";
 import { GoLivePanel } from "@/components/GoLivePanel";
 import { applyScreenShareLive, startScreenShare, type ShareSettings } from "@/lib/screenShare";
-import { useCall } from "@/components/CallProvider";
-import { ChatChannel } from "@/components/ChatChannel";
-import { ContextMenuPortal } from "@/components/ContextMenuPortal";
-import { UserProfileModal } from "@/components/UserProfileModal";
-import { getUserProfile } from "@/app/actions/profiles";
 import { avatarUrl } from "@/lib/avatar";
-import type { RawReaction } from "@/lib/reactions";
-import type { RawAttachment } from "@/lib/attachments";
-import type { ThreadSummary } from "@/lib/threads";
-
-type TextChannelData = {
-  id: string;
-  name: string;
-  topic: string | null;
-  initialMessages: {
-    id: string;
-    content: string;
-    created_at: string;
-    user_id: string;
-    reply_to_id: string | null;
-    pinned: boolean;
-  }[];
-  initialReactions: RawReaction[];
-  initialAttachments: RawAttachment[];
-  initialThreads: ThreadSummary[];
-  members: Record<
-    string,
-    { username: string; avatarSeed: string; avatarUrl: string | null }
-  >;
-  canManageMessages: boolean;
-};
-
-export function VoiceChannelView({
-  bandoId,
-  channelId,
-  channelName,
-  currentUserId,
-  textChannel,
-  roomInvitePath = null,
-}: {
-  bandoId: string;
-  channelId: string;
-  channelName: string;
-  currentUserId: string;
-  textChannel: TextChannelData | null;
-  /** /join/CODE?canal=ID -- link that drops a friend straight in this room,
-   * asking only for a name if they don't have an account. */
-  roomInvitePath?: string | null;
-}) {
-  const { activeCall, connected, error, joinCall } = useCall();
-  const href = `/bandos/${bandoId}/${channelId}`;
-
-  const isThisChannel = activeCall?.roomId === channelId;
-  const [stageCollapsed, setStageCollapsed] = useState(false);
-
-  return (
-    <div className="macacall-call flex min-h-0 flex-1 flex-col overflow-hidden">
-      {isThisChannel && error && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-soft bg-card-3/60 px-6 py-3">
-          <p className="text-sm text-danger">{error}</p>
-          <button
-            onClick={() => joinCall(channelId, channelName, href)}
-            className="rounded-full border border-border px-4 py-1.5 text-sm font-semibold text-accent"
-          >
-            Tentar de novo
-          </button>
-        </div>
-      )}
-
-      {isThisChannel && !connected && !error && (
-        <div className="flex shrink-0 items-center gap-3 border-b border-border-soft bg-card-3/60 px-6 py-3">
-          <span className="animate-bounce text-xl">🐒</span>
-          <p className="text-sm text-muted">
-            Balançando de galho em galho até a call...
-          </p>
-        </div>
-      )}
-
-      {/* Clicking a voice channel connects straight away, so this only shows
-          on a refresh or a direct link -- same as Discord, which also drops
-          you from voice on reload rather than silently reopening your mic. */}
-      {!isThisChannel && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-soft bg-card-3/60 px-4 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Volume2 className="h-4 w-4 shrink-0 text-muted" />
-            <p className="truncate text-sm text-muted">{channelName}</p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {roomInvitePath && <CopyRoomLinkButton path={roomInvitePath} />}
-          <button
-            onClick={() => joinCall(channelId, channelName, href)}
-            className="shrink-0 rounded bg-secondary px-3 py-1 text-xs font-semibold text-secondary-foreground transition hover:brightness-95"
-          >
-            Entrar na call
-          </button>
-          </div>
-        </div>
-      )}
-
-      {isThisChannel && connected && (
-        <CallInterface
-          channelName={channelName}
-          compact
-          roomInvitePath={roomInvitePath}
-          stageCollapsed={stageCollapsed}
-          onToggleStageCollapsed={() => setStageCollapsed((v) => !v)}
-        />
-      )}
-
-      {textChannel ? (
-        <ChatChannel
-          key={textChannel.id}
-          channelId={textChannel.id}
-          channelName={textChannel.name}
-          channelTopic={textChannel.topic}
-          initialMessages={textChannel.initialMessages}
-          initialReactions={textChannel.initialReactions}
-          initialAttachments={textChannel.initialAttachments}
-          initialThreads={textChannel.initialThreads}
-          members={textChannel.members}
-          canManageMessages={textChannel.canManageMessages}
-          currentUserId={currentUserId}
-        />
-      ) : (
-        <div className="flex flex-1 items-center justify-center text-sm text-muted">
-          Crie um canal de texto pra conversar por aqui também 🍌
-        </div>
-      )}
-    </div>
-  );
-}
 
 type StageItem = {
   key: string;
@@ -622,9 +494,7 @@ function Tile({
   const containerRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const [profileOpen, setProfileOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
-  const [avatar, setAvatar] = useState<{ seed: string; url: string | null } | null>(null);
   const { isMuted } = useTrackMutedIndicator({
     participant,
     source: Track.Source.Microphone,
@@ -639,16 +509,6 @@ function Tile({
   const [volume, setVolumeState] = useState(
     () => remoteParticipant?.getVolume(volumeSource) ?? 1,
   );
-
-  useEffect(() => {
-    let cancelled = false;
-    getUserProfile(participant.identity).then((p) => {
-      if (!cancelled && p) setAvatar({ seed: p.avatarSeed, url: p.avatarUrl });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [participant.identity]);
 
   useEffect(() => {
     if (!allowFullscreen) return;
@@ -703,11 +563,11 @@ function Tile({
         <div className="flex h-full w-full items-center justify-center bg-card-2 p-4">
           <div className="relative">
             <Image
-              src={avatarUrl(avatar?.seed ?? participant.identity, avatar?.url)}
+              src={avatarUrl(participant.identity)}
               alt=""
               width={size === "thumb" ? 48 : 96}
               height={size === "thumb" ? 48 : 96}
-              unoptimized={!avatar?.url}
+              unoptimized
               className={`rounded-full border-4 bg-background object-cover transition-transform duration-200 ${
                 size === "thumb" ? "h-12 w-12" : "h-24 w-24"
               } ${
@@ -725,15 +585,7 @@ function Tile({
 
       <span className="absolute bottom-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border border-white/10 bg-black/60 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
         {isScreenShare && <Monitor className="h-3.5 w-3.5 shrink-0 text-primary" />}
-        <span
-          role="button"
-          tabIndex={0}
-          onClick={(e) => {
-            e.stopPropagation();
-            setProfileOpen(true);
-          }}
-          className="truncate hover:underline"
-        >
+        <span className="truncate">
           {isScreenShare ? `Tela de ${name}` : name}
         </span>
         {!isScreenShare &&
@@ -824,9 +676,6 @@ function Tile({
         </ContextMenuPortal>
       )}
 
-      {profileOpen && (
-        <UserProfileModal userId={participant.identity} onClose={() => setProfileOpen(false)} />
-      )}
     </div>
   );
 }
