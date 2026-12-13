@@ -150,6 +150,10 @@ do app** -- o resto é secundário.
   - **"Mostrar apenas telas compartilhadas"** (botão de monitor no topo da
     call e no menu do botão direito de qualquer tile): esconde avatares e
     câmeras; salvo em localStorage (`macacall-screens-only`).
+  - **Uma barra só no topo da call**: `CallInterface` não tem mais header
+    próprio; `CallHeaderInfo` (AO VIVO + contador) e `ScreensOnlyButton` vão
+    na barra do app (`AppShell`) quando você está vendo o canal em que está
+    conectado. "Só telas" é um estado compartilhado (`useScreensOnly`).
   - **Esconder participantes** (igual Discord): com uma tela em destaque,
     setinha + ícone de pessoas embaixo dela (sempre visível) esconde/mostra
     a faixa de quadros pequenos; salvo em `macacall-hide-strip`.
