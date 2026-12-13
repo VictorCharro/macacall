@@ -17,8 +17,6 @@ import {
   Users,
   Pencil,
   Signal,
-  Link2,
-  Check,
 } from "lucide-react";
 import { CallProvider, useCall } from "@/components/CallProvider";
 import { LobbyProvider, useLobby, MESSAGE_MAX, type ChatMessage, type Member } from "@/components/LobbyProvider";
@@ -158,7 +156,6 @@ function AppShell() {
           )}
           <h1 className="truncate font-bold text-accent">{voiceDef?.name ?? textDef?.name}</h1>
           <div className="ml-auto flex items-center gap-1">
-            <CopyLinkButton slug={activeChannel} />
             <button
               type="button"
               onClick={() => setMembersOpen((v) => !v)}
@@ -212,32 +209,6 @@ function SharePresenceSync() {
     setPresence({ sharing: isScreenShareEnabled ? "1" : "0" });
   }, [isScreenShareEnabled, setPresence]);
   return null;
-}
-
-function CopyLinkButton({ slug }: { slug: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(`${window.location.origin}/?canal=${slug}`);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-        } catch {
-          // clipboard bloqueado
-        }
-      }}
-      title="Copiar link deste canal"
-      aria-label="Copiar link deste canal"
-      className={`flex items-center gap-1.5 rounded px-2 py-1.5 text-xs font-semibold transition ${
-        copied ? "text-secondary" : "text-muted hover:text-accent"
-      }`}
-    >
-      {copied ? <Check className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}
-      <span className="hidden sm:inline">{copied ? "Copiado!" : "Link"}</span>
-    </button>
-  );
 }
 
 function Avatar({ identity, size = 32 }: { identity: string; size?: number }) {

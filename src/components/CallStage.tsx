@@ -30,13 +30,12 @@ import {
   Maximize2,
   Minimize2,
   Radio,
-  Grid,
   Volume2,
   Headphones,
   HeadphoneOff,
   Settings2,
   Activity,
-  Link2,
+  VolumeX,
   Check,
 } from "lucide-react";
 import { useCall } from "@/components/CallProvider";
@@ -54,7 +53,6 @@ type StageItem = {
 
 export function CallInterface({
   channelName,
-  roomInvitePath = null,
   compact = false,
   chatHidden = false,
   onToggleChatHidden,
@@ -63,7 +61,6 @@ export function CallInterface({
 }: {
   channelName: string;
   /** Channel-only: shows a "copy room link" button in the header. */
-  roomInvitePath?: string | null;
   /** Used when a persistent text chat already exists alongside the call
    * (DMs): docks a shorter, self-scrolling call strip. */
   compact?: boolean;
@@ -99,7 +96,8 @@ export function CallInterface({
     (p) => !videoParticipantKeys.has(`${p.identity}:${Track.Source.Camera}`),
   );
 
-  const stageItems: StageItem[] = [
+  const [screensOnly, setScreensOnly] = useScreensOnly();
+  const allStageItems: StageItem[] = [
     ...videoTracks.map((t) => ({
       key: `${t.participant.identity}:${t.source}`,
       trackRef: t,
@@ -110,6 +108,13 @@ export function CallInterface({
       participant: p,
     })),
   ];
+  // "Mostrar apenas telas compartilhadas": esconde avatares e câmeras.
+  const stageItems = screensOnly
+    ? allStageItems.filter((i) => i.trackRef?.source === Track.Source.ScreenShare)
+    : allStageItems;
+  const stageRef = useRef<HTMLDivElement>(null);
+  const stageSize = useElementSize(stageRef);
+  const tileMenu = { screensOnly, onToggleScreensOnly: () => setScreensOnly(!screensOnly) };
 
   // Clicking any tile pins it, overriding the default; an active screen share
   // is only the *default* spotlight, so people can still click away to look at
@@ -175,23 +180,16 @@ export function CallInterface({
     }
   }
 
-  // Mirrors the clone: one tile gets a roomy single column, two split the row,
-  // three or four form a 2x2, anything more packs into thirds.
-  const gridCols =
-    stageItems.length <= 1
-      ? "grid-cols-1 mx-auto max-w-2xl"
-      : stageItems.length <= 2
-        ? "grid-cols-1 md:grid-cols-2"
-        : stageItems.length <= 4
-          ? "grid-cols-2"
-          : "grid-cols-3";
-
+  // Grade que sempre cabe na área, sem rolar: testa cada número de colunas e
+  // fica com o que deixa os tiles (16:9) maiores.
+  const tileSize = bestTileSize(stageItems.length, stageSize.width, stageSize.height, 16);
   const stageContent = spotlightItem ? (
     <div className="flex h-full flex-col gap-3">
       <Tile
         trackRef={spotlightItem.trackRef}
         participant={spotlightItem.trackRef ? undefined : spotlightItem.participant}
         size="focus"
+        {...tileMenu}
         allowFullscreen
         // Igual ao Discord: clicar no destaque volta pra grade.
         onFocus={() => {
@@ -208,6 +206,7 @@ export function CallInterface({
               trackRef={i.trackRef}
               participant={i.trackRef ? undefined : i.participant}
               size="thumb"
+              {...tileMenu}
               onFocus={() => setFocusedKey(i.key)}
               focusHint="Clique pra destacar"
             />
@@ -215,14 +214,28 @@ export function CallInterface({
         </div>
       )}
     </div>
+  ) : stageItems.length === 0 ? (
+    <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted">
+      <Monitor className="h-10 w-10" />
+      <p>Ninguém está transmitindo a tela agora.</p>
+      <button
+        type="button"
+        onClick={() => setScreensOnly(false)}
+        className="rounded-full bg-card-2 px-4 py-1.5 font-semibold text-accent hover:brightness-125"
+      >
+        Mostrar todo mundo
+      </button>
+    </div>
   ) : (
-    <div className={`grid gap-4 ${gridCols}`}>
+    <div className="flex h-full flex-wrap content-center items-center justify-center gap-4">
       {stageItems.map((i) => (
         <Tile
           key={i.key}
           trackRef={i.trackRef}
           participant={i.trackRef ? undefined : i.participant}
           size="grid"
+          {...tileMenu}
+          style={tileSize ? { width: tileSize.width, height: tileSize.height } : undefined}
           allowFullscreen={Boolean(i.trackRef)}
           onFocus={() => {
             setForceGrid(false);
@@ -256,7 +269,6 @@ export function CallInterface({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {roomInvitePath && <CopyRoomLinkButton path={roomInvitePath} />}
           {onToggleStageCollapsed && (
             <button
               type="button"
@@ -274,27 +286,25 @@ export function CallInterface({
           )}
           <button
             type="button"
-            onClick={() => {
-              setForceGrid((v) => !v);
-              setFocusedKey(null);
-            }}
-            title={forceGrid ? "Voltar ao palco" : "Ver em grade"}
-            aria-label={forceGrid ? "Voltar ao palco" : "Ver em grade"}
+            onClick={() => setScreensOnly(!screensOnly)}
+            title={screensOnly ? "Mostrar todo mundo" : "Mostrar apenas telas compartilhadas"}
+            aria-label={screensOnly ? "Mostrar todo mundo" : "Mostrar apenas telas compartilhadas"}
             className={`rounded-lg p-1.5 transition ${
-              forceGrid
+              screensOnly
                 ? "bg-secondary/20 text-secondary"
                 : "bg-card-2 text-muted hover:text-accent"
             }`}
           >
-            <Grid className="h-4 w-4" />
+            <Monitor className="h-4 w-4" />
           </button>
         </div>
       </header>
 
       {!stageCollapsed && (
         <div
-          className={`scroll-hover min-h-0 overflow-y-auto overscroll-y-contain p-4 ${
-            compact && !chatHidden ? "max-h-[45vh]" : "flex-1"
+          ref={stageRef}
+          className={`min-h-0 overflow-hidden p-4 ${
+            compact && !chatHidden ? "h-[45vh]" : "flex-1"
           }`}
         >
           {stageContent}
@@ -410,32 +420,6 @@ export function CallInterface({
   );
 }
 
-function CopyRoomLinkButton({ path }: { path: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(`${window.location.origin}${path}`);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-        } catch {
-          // Clipboard blocked (insecure context / permission) -- nothing to do.
-        }
-      }}
-      title="Copiar link da sala: quem abrir só digita o nome e entra"
-      aria-label="Copiar link da sala"
-      className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
-        copied ? "bg-secondary/20 text-secondary" : "bg-card-2 text-muted hover:text-accent"
-      }`}
-    >
-      {copied ? <Check className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}
-      <span className="hidden sm:inline">{copied ? "Copiado!" : "Link da sala"}</span>
-    </button>
-  );
-}
-
 function CallButton({
   onClick,
   title,
@@ -477,7 +461,8 @@ const TILE_SIZE = {
   /** Small tile in the strip alongside a spotlight. */
   thumb: "w-36 shrink-0 aspect-video",
   /** Even grid: sized by the CSS grid itself. */
-  grid: "w-full aspect-video",
+  /** Grade: tamanho calculado (bestTileSize) e passado por style. */
+  grid: "shrink-0",
 } as const;
 
 /**
@@ -492,6 +477,9 @@ function Tile({
   onFocus,
   allowFullscreen,
   focusHint,
+  style,
+  screensOnly = false,
+  onToggleScreensOnly,
 }: {
   trackRef?: TrackReference;
   participant?: Participant;
@@ -501,6 +489,9 @@ function Tile({
   allowFullscreen?: boolean;
   /** Tooltip do clique no tile. */
   focusHint?: string;
+  style?: React.CSSProperties;
+  screensOnly?: boolean;
+  onToggleScreensOnly?: () => void;
 }) {
   const participant = trackRef?.participant ?? standaloneParticipant!;
   const isScreenShare = trackRef?.source === Track.Source.ScreenShare;
@@ -523,6 +514,14 @@ function Tile({
   const [volume, setVolumeState] = useState(
     () => remoteParticipant?.getVolume(volumeSource) ?? 1,
   );
+  // Volume antes de mutar pelo botão do tile, pra voltar no mesmo nível.
+  const lastVolumeRef = useRef(volume > 0 ? volume : 1);
+  function applyVolume(next: number) {
+    if (!remoteParticipant) return;
+    setVolumeState(next);
+    if (next > 0) lastVolumeRef.current = next;
+    remoteParticipant.setVolume(next, volumeSource);
+  }
 
   useEffect(() => {
     if (!allowFullscreen) return;
@@ -543,7 +542,7 @@ function Tile({
   }
 
   function handleContextMenu(e: React.MouseEvent) {
-    if (!remoteParticipant) return;
+    if (!remoteParticipant && !onToggleScreensOnly) return;
     e.preventDefault();
     e.stopPropagation();
     setVolumeMenuPos({ x: e.clientX, y: e.clientY });
@@ -554,6 +553,7 @@ function Tile({
   return (
     <div
       ref={containerRef}
+      style={isFullscreen ? undefined : style}
       onClick={isFullscreen ? undefined : onFocus}
       title={isFullscreen ? undefined : focusHint}
       onContextMenu={handleContextMenu}
@@ -628,65 +628,122 @@ function Tile({
           ))}
       </span>
 
-      {isScreenShare && trackRef && size !== "thumb" && (
-        <>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setStatsOpen((v) => !v);
-            }}
-            title={statsOpen ? "Esconder detalhes da transmissão" : "Detalhes da transmissão"}
-            aria-label="Detalhes da transmissão"
-            className={`absolute top-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white transition group-hover:opacity-100 ${
-              allowFullscreen ? "right-14" : "right-3"
-            } ${statsOpen ? "opacity-100" : "opacity-0"}`}
-          >
-            <Activity className="h-4 w-4" />
-          </button>
-          {statsOpen && <StreamStats trackRef={trackRef} />}
-        </>
-      )}
-
-      {allowFullscreen && (
-        <button
-          onClick={toggleFullscreen}
-          title={isFullscreen ? "Sair da tela cheia" : "Tela cheia"}
-          aria-label={isFullscreen ? "Sair da tela cheia" : "Tela cheia"}
-          className="absolute right-3 top-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white opacity-0 transition group-hover:opacity-100"
+      {trackRef && size !== "thumb" && (
+        <div
+          className="absolute right-3 top-3 z-20 flex items-center gap-2"
+          onClick={(e) => e.stopPropagation()}
         >
-          {isFullscreen ? (
-            <Minimize2 className="h-4 w-4" />
-          ) : (
-            <Maximize2 className="h-4 w-4" />
+          {isScreenShare && (
+            <button
+              type="button"
+              onClick={() => setStatsOpen((v) => !v)}
+              title={statsOpen ? "Esconder detalhes da transmissão" : "Detalhes da transmissão"}
+              aria-label="Detalhes da transmissão"
+              className={`flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/80 group-hover:opacity-100 ${
+                statsOpen ? "opacity-100" : "opacity-0"
+              }`}
+            >
+              <Activity className="h-4 w-4" />
+            </button>
           )}
-        </button>
-      )}
-
-      {volumeMenuPos && remoteParticipant && (
-        <ContextMenuPortal x={volumeMenuPos.x} y={volumeMenuPos.y} onClose={() => setVolumeMenuPos(null)}>
-          <div className="w-56 p-2" onClick={(e) => e.stopPropagation()}>
-            <p className="mb-2 truncate text-xs font-bold text-foreground">
-              {isScreenShare ? `Volume da tela de ${name}` : `Volume de ${name}`}
-            </p>
-            <div className="flex items-center gap-2">
-              <Volume2 className="h-4 w-4 shrink-0 text-muted" />
-              <input
-                type="range"
-                min={0}
-                max={2}
-                step={0.05}
-                value={volume}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setVolumeState(next);
-                  remoteParticipant.setVolume(next, volumeSource);
-                }}
-                className="w-full accent-primary"
-              />
-              <span className="w-9 shrink-0 text-right text-xs text-muted">
-                {Math.round(volume * 100)}%
-              </span>
+          {remoteParticipant && (
+            <div
+              className={`group/vol flex h-8 items-center rounded-full bg-black/60 text-white transition group-hover:opacity-100 ${
+                volume === 0 ? "opacity-100" : "opacity-0"
+              }`}
+              title={isScreenShare ? `Volume da tela de ${name}` : `Volume de ${name}`}
+            >
+              <div className="flex w-0 items-center gap-2 overflow-hidden transition-all duration-150 group-hover/vol:w-36 group-hover/vol:pl-3">
+                <input
+                  type="range"
+                  min={0}
+                  max={2}
+                  step={0.05}
+                  value={volume}
+                  onChange={(e) => applyVolume(Number(e.target.value))}
+                  aria-label="Volume"
+                  className="w-full min-w-0 accent-primary"
+                />
+                <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-white/80">
+                  {Math.round(volume * 100)}%
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => applyVolume(volume > 0 ? 0 : lastVolumeRef.current)}
+                title={volume > 0 ? "Mutar" : "Desmutar"}
+                aria-label={volume > 0 ? "Mutar" : "Desmutar"}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full hover:bg-black/40"
+              >
+                {volume > 0 ? (
+                  <Volume2 className="h-4 w-4" />
+                ) : (
+                  <VolumeX className="h-4 w-4 text-danger" />
+                )}
+              </button>
             </div>
+          )}
+          {allowFullscreen && (
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title={isFullscreen ? "Sair da tela cheia" : "Tela cheia"}
+              aria-label={isFullscreen ? "Sair da tela cheia" : "Tela cheia"}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white opacity-0 transition hover:bg-black/80 group-hover:opacity-100"
+            >
+              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
+          )}
+        </div>
+      )}
+      {isScreenShare && trackRef && size !== "thumb" && statsOpen && <StreamStats trackRef={trackRef} />}
+
+      {volumeMenuPos && (
+        <ContextMenuPortal x={volumeMenuPos.x} y={volumeMenuPos.y} onClose={() => setVolumeMenuPos(null)}>
+          <div className="w-60 p-1" onClick={(e) => e.stopPropagation()}>
+            {remoteParticipant && (
+              <div className="p-1.5">
+                <p className="mb-2 truncate text-xs font-bold text-foreground">
+                  {isScreenShare ? `Volume da tela de ${name}` : `Volume de ${name}`}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Volume2 className="h-4 w-4 shrink-0 text-muted" />
+                  <input
+                    type="range"
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    value={volume}
+                    onChange={(e) => applyVolume(Number(e.target.value))}
+                    className="w-full accent-primary"
+                  />
+                  <span className="w-9 shrink-0 text-right text-xs text-muted">
+                    {Math.round(volume * 100)}%
+                  </span>
+                </div>
+              </div>
+            )}
+            {onToggleScreensOnly && (
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleScreensOnly();
+                  setVolumeMenuPos(null);
+                }}
+                className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-sm text-foreground hover:bg-primary hover:text-white ${
+                  remoteParticipant ? "mt-1 border-t border-border pt-2" : ""
+                }`}
+              >
+                Mostrar apenas telas compartilhadas
+                <span
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                    screensOnly ? "border-primary bg-primary" : "border-muted"
+                  }`}
+                >
+                  {screensOnly && <Check className="h-3 w-3 text-white" />}
+                </span>
+              </button>
+            )}
           </div>
         </ContextMenuPortal>
       )}
@@ -778,4 +835,55 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
       {limit && <div className="text-primary">{limit}</div>}
     </div>
   );
+}
+
+const SCREENS_ONLY_KEY = "macacall-screens-only";
+
+function useScreensOnly(): [boolean, (value: boolean) => void] {
+  const [value, setValue] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem(SCREENS_ONLY_KEY) === "1";
+  });
+  return [
+    value,
+    (next: boolean) => {
+      setValue(next);
+      localStorage.setItem(SCREENS_ONLY_KEY, next ? "1" : "0");
+    },
+  ];
+}
+
+function useElementSize(ref: React.RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      const cs = getComputedStyle(el);
+      const width = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const height = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      setSize((prev) =>
+        Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1
+          ? prev
+          : { width, height },
+      );
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return size;
+}
+
+/** Maior tile 16:9 que deixa `count` tiles caberem em `width` x `height`. */
+function bestTileSize(count: number, width: number, height: number, gap: number) {
+  if (count === 0 || width <= 0 || height <= 0) return null;
+  let best = { width: 0, height: 0 };
+  for (let cols = 1; cols <= count; cols++) {
+    const rows = Math.ceil(count / cols);
+    const maxW = (width - gap * (cols - 1)) / cols;
+    const maxH = (height - gap * (rows - 1)) / rows;
+    const w = Math.min(maxW, (maxH * 16) / 9);
+    if (w > best.width) best = { width: Math.floor(w), height: Math.floor((w * 9) / 16) };
+  }
+  return best.width > 0 ? best : null;
 }

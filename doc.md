@@ -142,6 +142,16 @@ do app** -- o resto é secundário.
     mostra resolução × fps × Mbps × codec ao vivo e, pra quem transmite, se
     está "limitado pela internet/processador" (`qualityLimitationReason`).
   - Tile de tela usa sempre `object-contain` (antes cortava a tela no grid).
+  - **Grade da call sempre cabe na tela** (`bestTileSize` + `useElementSize`
+    em `CallStage.tsx`): mede a área com ResizeObserver e testa cada número
+    de colunas, ficando com o maior tile 16:9 que cabe sem rolar.
+  - **"Mostrar apenas telas compartilhadas"** (botão de monitor no topo da
+    call e no menu do botão direito de qualquer tile): esconde avatares e
+    câmeras; salvo em localStorage (`macacall-screens-only`).
+  - **Volume por tile**: botão ao lado da tela cheia muta/desmuta; passar o
+    mouse abre o slider (0–200%). Mesmo estado do slider do botão direito.
+  - Botões "Link" (topo) e "grade" (call) foram removidos a pedido; clicar
+    no tile em destaque volta pra grade.
 
 ## Áudio da transmissão no app desktop (só os apps escolhidos)
 
@@ -194,10 +204,14 @@ tray, ícone, auto-update). Detalhes completos em `desktop/README.md`
   os dois arquivos** que `npm run dist` gera em `desktop/dist/`: o
   instalador (`MacaCall-Setup-<versão>.exe`) e `latest.yml` (sem esse
   arquivo o `electron-updater` nunca enxerga a release nova).
-- **Diálogo de update não é o `dialog.showMessageBox` nativo do
-  Windows** — trocado por uma janela própria (`dialog.html` +
-  `dialog-preload.js`) estilizada igual ao app, porque o nativo parecia
-  uma caixa de erro do sistema, nada a ver com o resto. E "reiniciar
+- **Janela de atualização própria** (`update.html` + `update-preload.js`,
+  `setUpdateWindow()` em `main.js`): sem moldura, transparente com cartão
+  arredondado, logo do gorila (`logo.png`) e versão atual. Estados:
+  procurando → tudo em dia (fecha sozinha em 4s) / baixando (barra de
+  progresso via `download-progress`) / pronta ("Reiniciar agora") / erro
+  ("Tentar de novo"). Só abre pelo "Verificar atualizações" da bandeja; a
+  checagem automática fica quieta e acende o botão "Atualizar agora" na
+  barra de título. Nunca usar `dialog.showMessageBox` nativo. E "reiniciar
   agora" não deve reabrir o instalador completo (o assistente do NSIS) —
   só reiniciar direto na versão já baixada.
 - **Compartilhar tela precisava de TRÊS ajustes, não dois** — as duas

@@ -19,8 +19,9 @@
     "files": [
       "main.js",
       "preload.js",
-      "dialog.html",
-      "dialog-preload.js",
+      "update.html",
+      "update-preload.js",
+      "logo.png",
       "picker.html",
       "picker-preload.js",
       "icon.ico"

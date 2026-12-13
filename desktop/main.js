@@ -254,7 +254,7 @@ function updateButtonScript(titleBarHeight) {
       } else if (data.state === "ready") {
         btn.style.display = "inline-flex";
         btn.disabled = false;
-        btn.textContent = "🐒 Atualizar agora";
+        btn.textContent = "Atualizar agora";
       } else {
         btn.style.display = "none";
       }
@@ -527,61 +527,6 @@ async function startAppAudio(sender) {
 ipcMain.handle("sysaudio-start", (event) => startAppAudio(event.sender));
 ipcMain.on("sysaudio-stop", () => stopAppAudio());
 
-// Native dialog.showMessageBox is the plain OS-styled box -- looks nothing
-// like the app. This is our own small themed window instead (dialog.html +
-// dialog-preload.js), resolving to the index of whichever button was
-// clicked (or -1 if the window was closed without choosing).
-function showCustomDialog({ title, message, icon, buttons = ["OK"], defaultIndex = 0 }) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const settle = (value) => {
-      if (settled) return;
-      settled = true;
-      resolve(value);
-    };
-
-    const dlg = new BrowserWindow({
-      width: 380,
-      height: 190,
-      ...centeredOnMain(380, 190),
-      parent: mainWindow ?? undefined,
-      modal: !!mainWindow,
-      resizable: false,
-      minimizable: false,
-      maximizable: false,
-      frame: false,
-      backgroundColor: TITLE_BAR_COLOR,
-      show: false,
-      webPreferences: {
-        preload: path.join(__dirname, "dialog-preload.js"),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    dlg.setMenuBarVisibility(false);
-    dlg.loadFile(path.join(__dirname, "dialog.html"));
-
-    dlg.once("ready-to-show", () => {
-      dlg.webContents.send("dialog-init", { title, message, icon, buttons, defaultIndex });
-      dlg.show();
-    });
-
-    function onResponse(event, index) {
-      if (event.sender !== dlg.webContents) return;
-      ipcMain.removeListener("dialog-response", onResponse);
-      settle(index);
-      dlg.close();
-    }
-    ipcMain.on("dialog-response", onResponse);
-
-    dlg.on("closed", () => {
-      ipcMain.removeListener("dialog-response", onResponse);
-      settle(-1);
-    });
-  });
-}
-
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON_PATH));
   tray.setToolTip("MacaCall");
@@ -631,15 +576,77 @@ function createTray() {
 // to date" / errors get a dialog (tray menu click) or stay silent
 // (the automatic startup check, which shouldn't nag on every launch).
 let manualCheckInFlight = false;
+let downloadedVersion = null;
+let updateWin = null;
+let updateWinState = null;
 
 function sendUpdateStatus(data) {
   mainWindow?.webContents.send("update-status", data);
 }
 
+// Janela de atualização no visual do app (update.html): sem moldura, cantos
+// arredondados, logo do gorila e a versão atual. Só abre quando o usuário
+// pede pra verificar (bandeja); a checagem automática fica quieta e usa o
+// botão "Atualizar agora" na barra de título.
+function setUpdateWindow(state) {
+  updateWinState = { current: app.getVersion(), ...state };
+  if (updateWin && !updateWin.isDestroyed()) {
+    updateWin.webContents.send("update-window-state", updateWinState);
+    return;
+  }
+  const W = 380;
+  const H = 172;
+  updateWin = new BrowserWindow({
+    width: W,
+    height: H,
+    ...centeredOnMain(W, H),
+    parent: mainWindow ?? undefined,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: "#00000000",
+    hasShadow: false,
+    skipTaskbar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "update-preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  updateWin.setMenuBarVisibility(false);
+  updateWin.loadFile(path.join(__dirname, "update.html"));
+  updateWin.webContents.once("did-finish-load", () => {
+    updateWin?.webContents.send("update-window-state", updateWinState);
+    updateWin?.show();
+  });
+  updateWin.on("closed", () => {
+    updateWin = null;
+  });
+}
+
+function updateWindowOpen() {
+  return Boolean(updateWin && !updateWin.isDestroyed());
+}
+
+ipcMain.on("update-window-action", (event, action) => {
+  if (!updateWin || event.sender !== updateWin.webContents) return;
+  if (action === "restart") {
+    isQuitting = true;
+    autoUpdater.quitAndInstall(true, true);
+  } else if (action === "retry") {
+    checkForUpdates({ manual: true });
+  } else {
+    updateWin.close();
+  }
+});
+
 // Clicking the injected title-bar button (updateButtonScript above) is the
-// one-click "just update it" flow the modal dialog never really was --
-// quitAndInstall(true, true) below is the same silent/no-wizard install the
-// dialog used to trigger, just without making the user read a popup first.
+// one-click "just update it" flow -- quitAndInstall(true, true) is a
+// silent/no-wizard install.
 ipcMain.on("trigger-update", () => {
   isQuitting = true;
   autoUpdater.quitAndInstall(true, true);
@@ -651,45 +658,46 @@ function setupAutoUpdater() {
 
   autoUpdater.on("update-available", (info) => {
     sendUpdateStatus({ state: "downloading", version: info.version });
+    if (updateWindowOpen()) setUpdateWindow({ state: "downloading", version: info.version, percent: 0 });
+    manualCheckInFlight = false;
+  });
+
+  autoUpdater.on("download-progress", (progress) => {
+    if (updateWindowOpen() && updateWinState?.state === "downloading") {
+      setUpdateWindow({ ...updateWinState, percent: progress.percent });
+    }
   });
 
   autoUpdater.on("update-downloaded", (info) => {
-    // No more interrupting modal here -- the title-bar button (next to
-    // minimize) lights up instead, and updating is just one click on it
-    // whenever the user's ready, same as Chrome/Discord's own "relaunch to
-    // update" pill.
+    downloadedVersion = info.version;
+    // Sem modal interrompendo: o botão da barra de título acende e a janela
+    // de atualização (se aberta) mostra "Reiniciar agora".
     sendUpdateStatus({ state: "ready", version: info.version });
+    if (updateWindowOpen()) setUpdateWindow({ state: "ready", version: info.version });
   });
 
-  autoUpdater.on("error", (err) => {
-    if (manualCheckInFlight) {
-      showCustomDialog({
-        icon: "⚠️",
-        title: "Erro ao buscar atualização",
-        message: err?.message ?? String(err),
-      });
-    }
+  autoUpdater.on("error", () => {
+    if (manualCheckInFlight || updateWindowOpen()) setUpdateWindow({ state: "error" });
     manualCheckInFlight = false;
   });
 
   autoUpdater.on("update-not-available", () => {
-    if (manualCheckInFlight) {
-      showCustomDialog({
-        icon: "🐵",
-        title: "MacaCall",
-        message: "Você já está na versão mais recente.",
-      });
-    }
+    if (manualCheckInFlight) setUpdateWindow({ state: "latest" });
     manualCheckInFlight = false;
   });
 
   // Silent check on startup -- only surfaces UI once an update actually
-  // finishes downloading (the dialog above).
+  // finishes downloading (the title-bar button).
   checkForUpdates({ manual: false });
 }
 
 function checkForUpdates({ manual }) {
+  if (manual && downloadedVersion) {
+    setUpdateWindow({ state: "ready", version: downloadedVersion });
+    return;
+  }
   manualCheckInFlight = manual;
+  if (manual) setUpdateWindow({ state: "checking" });
   // Errors surface through the "error" event below (electron-updater fires
   // both that and a rejected promise for the same failure) -- catching here
   // too would just double the dialog.

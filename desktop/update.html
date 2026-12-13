@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: transparent; overflow: hidden;
+    font-family: "Segoe UI", Inter, -apple-system, Arial, sans-serif;
+    user-select: none;
+  }
+  .card {
+    position: absolute; inset: 8px;
+    display: flex; flex-direction: column;
+    background: #232428; border: 1px solid #34363c; border-radius: 16px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5);
+    -webkit-app-region: drag;
+    animation: pop .16s ease-out;
+  }
+  @keyframes pop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+  .top { display: flex; gap: 14px; align-items: center; padding: 18px 18px 0; }
+  .logo { position: relative; width: 52px; height: 52px; flex-shrink: 0; }
+  .logo img { width: 52px; height: 52px; border-radius: 14px; display: block; }
+  .badge {
+    position: absolute; right: -4px; bottom: -4px; width: 22px; height: 22px;
+    border-radius: 50%; border: 3px solid #232428; display: none;
+    align-items: center; justify-content: center;
+  }
+  .badge svg { width: 11px; height: 11px; }
+  .badge.ok { display: flex; background: #23a55a; }
+  .badge.err { display: flex; background: #f23f43; }
+  .badge.spin { display: flex; background: #232428; border-color: #232428; }
+  .spinner {
+    width: 16px; height: 16px; border-radius: 50%;
+    border: 2px solid #4e5058; border-top-color: #5865f2;
+    animation: rot .8s linear infinite;
+  }
+  @keyframes rot { to { transform: rotate(360deg); } }
+  .text { min-width: 0; }
+  h1 { margin: 0; font-size: 15px; font-weight: 700; color: #f2f3f5; }
+  p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: #b5bac1; overflow-wrap: anywhere; }
+  .progress { margin: 14px 18px 0; height: 6px; border-radius: 3px; background: #383a40; overflow: hidden; display: none; }
+  .bar { height: 100%; width: 0; background: #5865f2; border-radius: 3px; transition: width .25s; }
+  .foot {
+    margin-top: auto; display: flex; align-items: center; gap: 8px;
+    padding: 14px 18px 16px;
+  }
+  .ver { margin-right: auto; font-size: 11px; color: #80848e; }
+  button {
+    -webkit-app-region: no-drag;
+    font: 600 13px "Segoe UI", Inter, Arial, sans-serif;
+    border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer;
+  }
+  .primary { background: #5865f2; color: #fff; }
+  .primary:hover { background: #4752c4; }
+  .ghost { background: transparent; color: #b5bac1; }
+  .ghost:hover { background: #2e3035; color: #f2f3f5; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="top">
+      <div class="logo">
+        <img src="logo.png" alt="" />
+        <div class="badge" id="badge"></div>
+      </div>
+      <div class="text">
+        <h1 id="title"></h1>
+        <p id="message"></p>
+      </div>
+    </div>
+    <div class="progress" id="progress"><div class="bar" id="bar"></div></div>
+    <div class="foot">
+      <span class="ver" id="ver"></span>
+      <span id="actions" style="display:flex;gap:8px"></span>
+    </div>
+  </div>
+
+<script>
+  const CHECK = '<svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3 5 8.6 9.5 3.6"/></svg>';
+  const CROSS = '<svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
+  const $ = (id) => document.getElementById(id);
+  let closeTimer = null;
+
+  function button(label, action, primary) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.className = primary ? "primary" : "ghost";
+    b.onclick = () => window.updateAPI.action(action);
+    return b;
+  }
+
+  function render(s) {
+    clearTimeout(closeTimer);
+    const badge = $("badge");
+    badge.className = "badge";
+    badge.innerHTML = "";
+    $("progress").style.display = "none";
+    $("ver").textContent = s.current ? "Versão " + s.current : "";
+    const actions = $("actions");
+    actions.innerHTML = "";
+
+    if (s.state === "checking") {
+      badge.className = "badge spin";
+      badge.innerHTML = '<div class="spinner"></div>';
+      $("title").textContent = "Procurando atualizações";
+      $("message").textContent = "Só um instante…";
+    } else if (s.state === "latest") {
+      badge.className = "badge ok";
+      badge.innerHTML = CHECK;
+      $("title").textContent = "Tudo em dia";
+      $("message").textContent = "Você já está na versão mais recente do MacaCall.";
+      actions.append(button("Fechar", "close", true));
+      closeTimer = setTimeout(() => window.updateAPI.action("close"), 4000);
+    } else if (s.state === "downloading") {
+      badge.className = "badge spin";
+      badge.innerHTML = '<div class="spinner"></div>';
+      const pct = Math.max(0, Math.min(100, Math.round(s.percent || 0)));
+      $("title").textContent = "Baixando a versão " + (s.version || "nova");
+      $("message").textContent = pct + "% · dá pra continuar usando o app.";
+      $("progress").style.display = "block";
+      $("bar").style.width = pct + "%";
+      actions.append(button("Ocultar", "close", false));
+    } else if (s.state === "ready") {
+      badge.className = "badge ok";
+      badge.innerHTML = CHECK;
+      $("title").textContent = "Versão " + (s.version || "nova") + " pronta";
+      $("message").textContent = "Reinicie pra atualizar. Leva só alguns segundos.";
+      actions.append(button("Depois", "close", false), button("Reiniciar agora", "restart", true));
+    } else if (s.state === "error") {
+      badge.className = "badge err";
+      badge.innerHTML = CROSS;
+      $("title").textContent = "Não deu pra verificar";
+      $("message").textContent = "Confira sua internet e tente de novo.";
+      actions.append(button("Fechar", "close", false), button("Tentar de novo", "retry", true));
+    }
+  }
+
+  window.updateAPI.onState(render);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") window.updateAPI.action("close");
+  });
+</script>
+</body>
+</html>
