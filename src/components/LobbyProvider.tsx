@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionAvatarSeed } from "@/lib/avatar";
 import {
   createContext,
   useCallback,
@@ -51,6 +52,8 @@ export type Member = {
   sharing: boolean;
   micMuted: boolean;
   deafened: boolean;
+  /** Semente do macaco desta sessão da pessoa (ou o id, se não mandou). */
+  avatar: string;
 };
 
 export type Presence = {
@@ -58,6 +61,7 @@ export type Presence = {
   sharing: string;
   mic: string;
   deaf: string;
+  av: string;
 };
 
 type LobbyValue = {
@@ -72,6 +76,8 @@ type LobbyValue = {
   send: (channel: string, text: string) => void;
   setPresence: (presence: Partial<Presence>) => void;
   rename: (name: string) => void;
+  /** Semente do avatar de cada pessoa online (identity → semente). */
+  avatarSeeds: Record<string, string>;
 };
 
 const LobbyContext = createContext<LobbyValue | null>(null);
@@ -140,6 +146,7 @@ function toMember(p: Participant): Member {
     sharing: a.sharing === "1",
     micMuted: a.mic === "0",
     deafened: a.deaf === "1",
+    avatar: p.isLocal ? sessionAvatarSeed : a.av || p.identity,
   };
 }
 
@@ -153,7 +160,7 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
   const [activeChannel, setActiveChannelState] = useState("geral");
   const [localIdentity] = useState(() => getIdentity());
   const activeChannelRef = useRef(activeChannel);
-  const presenceRef = useRef<Partial<Presence>>({});
+  const presenceRef = useRef<Partial<Presence>>({ av: sessionAvatarSeed });
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -366,6 +373,12 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
     [room, bump],
   );
 
+  const avatarSeeds = useMemo(() => {
+    const seeds: Record<string, string> = { [localIdentity]: sessionAvatarSeed };
+    for (const m of members) seeds[m.identity] = m.avatar;
+    return seeds;
+  }, [members, localIdentity]);
+
   const value = useMemo<LobbyValue>(
     () => ({
       connected,
@@ -379,8 +392,10 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       send,
       setPresence,
       rename,
+      avatarSeeds,
     }),
     [
+      avatarSeeds,
       connected,
       error,
       localIdentity,

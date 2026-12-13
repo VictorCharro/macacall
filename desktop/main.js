@@ -7,6 +7,7 @@ const {
   nativeImage,
   ipcMain,
   desktopCapturer,
+  globalShortcut,
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
@@ -525,6 +526,32 @@ async function startAppAudio(sender) {
 }
 
 ipcMain.handle("sysaudio-start", (event) => startAppAudio(event.sender));
+
+// Atalhos globais (mutar / ensurdecer): funcionam com o MacaCall em segundo
+// plano, no meio do jogo, como no Discord. O site manda o mapa
+// { mute: "Ctrl+Shift+M", deafen: ... } (formato accelerator do Electron);
+// devolve as ações que o Windows recusou (atalho já usado por outro app).
+ipcMain.handle("shortcuts-set", (event, map) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return [];
+  globalShortcut.unregisterAll();
+  const failed = [];
+  for (const [action, accelerator] of Object.entries(map ?? {})) {
+    if (action !== "mute" && action !== "deafen") continue;
+    if (typeof accelerator !== "string" || !accelerator) continue;
+    let ok = false;
+    try {
+      ok = globalShortcut.register(accelerator, () => {
+        mainWindow?.webContents.send("shortcut-triggered", action);
+      });
+    } catch {
+      ok = false;
+    }
+    if (!ok) failed.push(action);
+  }
+  return failed;
+});
+
+app.on("will-quit", () => globalShortcut.unregisterAll());
 ipcMain.on("sysaudio-stop", () => stopAppAudio());
 
 function createTray() {

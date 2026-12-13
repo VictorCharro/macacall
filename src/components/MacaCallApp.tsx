@@ -21,7 +21,8 @@ import {
 import { CallProvider, useCall } from "@/components/CallProvider";
 import { LobbyProvider, useLobby, MESSAGE_MAX, type ChatMessage, type Member } from "@/components/LobbyProvider";
 import { CallInterface } from "@/components/CallStage";
-import { VoiceSettingsModal } from "@/components/VoiceSettingsModal";
+import { SettingsModal } from "@/components/SettingsModal";
+import { ShortcutHandler } from "@/components/ShortcutHandler";
 import { Modal } from "@/components/Modal";
 import { PingIndicator } from "@/components/PingIndicator";
 import { avatarUrl } from "@/lib/avatar";
@@ -125,6 +126,7 @@ function AppShell() {
   return (
     <div className="fixed inset-0 flex overflow-hidden bg-background">
       <PresenceSync />
+      <ShortcutHandler />
       {connected && <SharePresenceSync />}
 
       {/* Lista de canais: fixa no desktop, gaveta no celular. */}
@@ -212,9 +214,10 @@ function SharePresenceSync() {
 }
 
 function Avatar({ identity, size = 32 }: { identity: string; size?: number }) {
+  const { avatarSeeds } = useLobby();
   return (
     <Image
-      src={avatarUrl(identity)}
+      src={avatarUrl(avatarSeeds[identity] ?? identity)}
       alt=""
       width={size}
       height={size}
@@ -405,11 +408,11 @@ function UserPanel() {
       <IconButton onClick={toggleDeafen} label={deafened ? "Voltar a ouvir" : "Ensurdecer"} off={deafened}>
         {deafened ? <HeadphoneOff className="h-4 w-4" /> : <Headphones className="h-4 w-4" />}
       </IconButton>
-      <IconButton onClick={() => setSettingsOpen(true)} label="Configurações de voz">
+      <IconButton onClick={() => setSettingsOpen(true)} label="Configurações">
         <Settings className="h-4 w-4" />
       </IconButton>
 
-      {settingsOpen && <VoiceSettingsModal onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
       {editing && (
         <RenameModal
           current={name}

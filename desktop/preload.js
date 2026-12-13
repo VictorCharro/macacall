@@ -12,6 +12,15 @@ contextBridge.exposeInMainWorld("macacallUpdater", {
 // main.js). O site (src/lib/desktopAudio.ts) usa isso quando existe; no
 // navegador normal window.macacallDesktop nem existe.
 contextBridge.exposeInMainWorld("macacallDesktop", {
+  // Atalhos globais de mutar/ensurdecer (ver "Atalhos globais" em main.js).
+  shortcuts: {
+    set: (map) => ipcRenderer.invoke("shortcuts-set", map),
+    onTriggered: (callback) => {
+      const listener = (_event, action) => callback(action);
+      ipcRenderer.on("shortcut-triggered", listener);
+      return () => ipcRenderer.removeListener("shortcut-triggered", listener);
+    },
+  },
   systemAudio: {
     available: process.platform === "win32",
     start: () => ipcRenderer.invoke("sysaudio-start"),

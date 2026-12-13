@@ -170,6 +170,16 @@ do app** -- o resto é secundário.
   - **Avatares de macaco** (`src/lib/avatar.ts`): SVG próprio gerado no
     navegador a partir do id da pessoa (pelo, cara, olhos, boca, topete,
     acessório e fundo sorteados; mesmo id = mesmo macaco). Sem Dicebear.
+  - **Avatar muda a cada abertura do app**: `sessionAvatarSeed` (aleatório
+    por carregamento) vai pros outros no atributo `av` da presença do lobby;
+    `useLobby().avatarSeeds` mapeia identity → semente pra lista, chat e call.
+  - **Configurações (engrenagem)** = `SettingsModal` com abas: "Voz e vídeo"
+    (o conteúdo antigo) e "Atalhos" (`ShortcutsTab`).
+  - **Atalhos** (`src/lib/shortcuts.ts` + `ShortcutHandler`): mutar mic e
+    ensurdecer, padrão Ctrl+Shift+M / Ctrl+Shift+D, formato accelerator do
+    Electron. No desktop viram `globalShortcut` (IPC `shortcuts-set`, evento
+    `shortcut-triggered`) e funcionam em segundo plano; no navegador é
+    keydown com a aba em foco. Gravando um atalho novo, os ativos desligam.
   - Câmera desligada fica publicada como "mutada": `CallStage` filtra câmeras
     mutadas pra o tile voltar pro avatar (antes ficava preto).
   - Botões "Link" (topo) e "grade" (call) foram removidos a pedido; clicar

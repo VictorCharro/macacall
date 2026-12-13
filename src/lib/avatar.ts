@@ -124,6 +124,16 @@ ${accessory(accKind, accent)}
 </svg>`;
 }
 
+/**
+ * Sorteio do macaco desta abertura do app: muda toda vez que a pessoa abre o
+ * app de novo, mas fica igual pra todo mundo enquanto ela está aberta (vai
+ * pros outros no atributo "av" da presença, ver LobbyProvider).
+ */
+export const sessionAvatarSeed =
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : String(Math.random());
+
 const cache = new Map<string, string>();
 
 /** Avatar de macaco (data URL SVG) a partir do id aleatório de cada pessoa. */

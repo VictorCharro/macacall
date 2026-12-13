@@ -39,6 +39,7 @@ import {
   Check,
 } from "lucide-react";
 import { useCall } from "@/components/CallProvider";
+import { useLobby } from "@/components/LobbyProvider";
 import { ContextMenuPortal } from "@/components/ContextMenuPortal";
 import { GoLivePanel } from "@/components/GoLivePanel";
 import { applyScreenShareLive, startScreenShare, type ShareSettings } from "@/lib/screenShare";
@@ -505,6 +506,7 @@ function Tile({
   const containerRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const { avatarSeeds } = useLobby();
   const [statsOpen, setStatsOpen] = useState(false);
   // Tela cheia: cursor e controles somem depois de 2s com o mouse parado
   // (voltam ao mexer), igual player de vídeo.
@@ -608,7 +610,7 @@ function Tile({
         <div className="flex h-full w-full items-center justify-center bg-card-2 p-4">
           <div className="relative">
             <Image
-              src={avatarUrl(participant.identity)}
+              src={avatarUrl(avatarSeeds[participant.identity] ?? participant.identity)}
               alt=""
               width={size === "thumb" ? 48 : 96}
               height={size === "thumb" ? 48 : 96}

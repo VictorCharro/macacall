@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { X, Mic, Video, Volume2, Gauge } from "lucide-react";
+import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal } from "lucide-react";
+import { ShortcutsTab } from "@/components/ShortcutsTab";
 import { useCall, type DeviceKind } from "@/components/CallProvider";
 import { VIDEO_QUALITY_LABELS, VIDEO_QUALITY_ORDER } from "@/lib/callQuality";
 
@@ -10,7 +11,7 @@ type DeviceOption = { deviceId: string; label: string };
 const SUPPORTS_OUTPUT_SELECTION =
   typeof window !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
 
-export function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
+function VoiceVideoTab() {
   const { devicePreferences, setDevicePreference, videoQuality, setVideoQuality } =
     useCall();
   const [mics, setMics] = useState<DeviceOption[]>([]);
@@ -125,26 +126,7 @@ export function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl animate-modal-in"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-black text-accent">Configurações de voz e vídeo</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="rounded p-1 text-muted transition hover:bg-card-2 hover:text-accent"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
+    <>
         {permissionError ? (
           <p className="text-sm text-danger">{permissionError}</p>
         ) : (
@@ -246,6 +228,71 @@ export function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
             </p>
           </div>
         )}
+    </>
+  );
+}
+
+type SettingsTab = "voice" | "shortcuts";
+
+const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: "voice", label: "Voz e vídeo", icon: SlidersHorizontal },
+  { id: "shortcuts", label: "Atalhos", icon: Keyboard },
+];
+
+/** Configurações do usuário (engrenagem), com abas. */
+export function SettingsModal({ onClose }: { onClose: () => void }) {
+  const [tab, setTab] = useState<SettingsTab>("voice");
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl animate-modal-in"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 pb-3 pt-5">
+          <h2 className="text-lg font-black text-accent">Configurações</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            className="rounded p-1 text-muted transition hover:bg-card-2 hover:text-accent"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex gap-1 border-b border-border px-5">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold transition ${
+                tab === t.id
+                  ? "border-primary text-accent"
+                  : "border-transparent text-muted hover:text-accent"
+              }`}
+            >
+              <t.icon className="h-4 w-4" />
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="scroll-hover min-h-0 flex-1 overflow-y-auto p-5">
+          {tab === "voice" ? <VoiceVideoTab /> : <ShortcutsTab />}
+        </div>
       </div>
     </div>
   );
