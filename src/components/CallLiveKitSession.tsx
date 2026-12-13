@@ -11,6 +11,7 @@ import {
 import { useKrispNoiseFilter } from "@livekit/components-react/krisp";
 import { ParticipantEvent, Track, type Room, type RoomOptions } from "livekit-client";
 import "@livekit/components-styles";
+import { applySavedVolumes, setDeafenedVolumes } from "@/lib/volumes";
 import { loadDevicePreferences, type DevicePreferences } from "@/lib/devicePreferences";
 
 type ActiveCall = { roomId: string; roomName: string; href: string };
@@ -147,15 +148,11 @@ function CallDeviceSync({
   }, [localParticipant, micEnabled]);
 
   useEffect(() => {
-    // Deafen silences screen-share audio too, not just mics (setVolume's
-    // default source is the microphone only). Undeafening puts both back at
-    // 100% -- same as before for mics; a custom per-stream volume set from
-    // the tile's right-click menu is reset, which is what undeafen did to
-    // mic volumes already.
-    remoteParticipants.forEach((p) => {
-      p.setVolume(deafened ? 0 : 1, Track.Source.Microphone);
-      p.setVolume(deafened ? 0 : 1, Track.Source.ScreenShareAudio);
-    });
+    // Ensurdecer silencia voz e tela. Fora isso, cada pessoa fica no volume
+    // que você escolheu (salvo em src/lib/volumes.ts) -- roda de novo quando
+    // alguém entra/sai, mas reaplica o salvo em vez de voltar pra 100%.
+    setDeafenedVolumes(deafened);
+    remoteParticipants.forEach((p) => applySavedVolumes(p));
   }, [remoteParticipants, deafened]);
 
   // Server-side moderation signals (forced mute, moved to another channel)

@@ -150,6 +150,10 @@ do app** -- o resto é secundário.
     câmeras; salvo em localStorage (`macacall-screens-only`).
   - **Volume por tile**: botão ao lado da tela cheia muta/desmuta; passar o
     mouse abre o slider (0–200%). Mesmo estado do slider do botão direito.
+  - **Volumes por pessoa ficam salvos** (`src/lib/volumes.ts`, localStorage
+    `macacall-volumes`, voz e tela separados). Bug resolvido: o efeito do
+    ensurdecer em `CallLiveKitSession` rodava a cada entrada/saída e fazia
+    `setVolume(1)` em todo mundo; agora reaplica o volume salvo.
   - Botões "Link" (topo) e "grade" (call) foram removidos a pedido; clicar
     no tile em destaque volta pra grade.
 
