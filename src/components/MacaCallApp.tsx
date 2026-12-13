@@ -410,7 +410,7 @@ function UserPanel() {
         title="Trocar nome"
         className="group flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-card-2"
       >
-        <div className="relative">
+        <div className="relative shrink-0">
           <Avatar identity={localIdentity} size={32} />
           <span
             className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-card-3 ${
@@ -544,7 +544,7 @@ function MemberGroup({ title, list }: { title: string; list: Member[] }) {
       <SectionTitle>{title}</SectionTitle>
       {list.map((m) => (
         <div key={m.identity} className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-card-2/60">
-          <div className="relative">
+          <div className="relative shrink-0">
             <Avatar identity={m.identity} size={32} />
             <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-card bg-secondary" />
           </div>
