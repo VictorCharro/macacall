@@ -89,6 +89,12 @@ do app** -- o resto é secundário.
     Botão direito na mensagem abre o mesmo menu na posição do mouse (menos
     em link, imagem, texto selecionado ou edição, que ficam com o menu do
     navegador).
+    O menu é sempre um portal `fixed` posicionado no `useLayoutEffect`: abre
+    pra cima quando não cabe embaixo e nunca sai pelas bordas.
+  - **Rolagem**: a lista fica "grudada no fim" (`stickRef`, ligado quando
+    está a menos de 60 px do fim). Mensagem nova ou anexo que carregou
+    depois (ResizeObserver no conteúdo) rolam até o fim; mensagem sua sempre
+    rola. Se você subiu pra ler, não puxa.
 - **Ordem dos providers importa**: `LobbyProvider` > `CallProvider` >
   `AppShell`. O `CallProvider` troca a árvore dos filhos ao entrar/sair da
   call (embrulha em `<LiveKitRoom>`), o que **remonta** tudo abaixo dele --

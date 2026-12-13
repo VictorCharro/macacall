@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { useLocalParticipant } from "@livekit/components-react";
@@ -787,7 +787,10 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
   const [highlight, setHighlight] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // "Grudado no fim": rola sozinho quando chega coisa nova (como no Discord).
+  const stickRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pendingRef = useRef(pending);
@@ -835,9 +838,30 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
     });
   }
 
+  function scrollToEnd() {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }
+
+  // Mensagem nova: desce se você já estava no fim ou se foi você que mandou.
+  const lastFrom = list[list.length - 1]?.from;
+  useLayoutEffect(() => {
+    if (stickRef.current || lastFrom === localIdentity) {
+      stickRef.current = true;
+      scrollToEnd();
+    }
+  }, [list.length, lastFrom, localIdentity, slug]);
+
+  // Imagem/anexo carregou depois e a lista cresceu: continua no fim.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [list.length, slug]);
+    const content = contentRef.current;
+    if (!content) return;
+    const ro = new ResizeObserver(() => {
+      if (stickRef.current) scrollToEnd();
+    });
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, []);
 
   function submit() {
     if (!draft.trim() && pending.length === 0) return;
@@ -900,9 +924,17 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
           Solte pra anexar em #{name}
         </div>
       )}
-      <div className="scroll-hover min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+        }}
+        className="scroll-hover min-h-0 flex-1 overflow-y-auto px-4 py-4"
+      >
+        <div ref={contentRef} className="flex min-h-full flex-col">
         {list.length === 0 ? (
-          <div className="flex h-full flex-col justify-end pb-4">
+          <div className="flex flex-1 flex-col justify-end pb-4">
             <div className="mb-2 flex h-16 w-16 items-center justify-center rounded-full bg-card-2">
               <Hash className="h-9 w-9 text-accent" />
             </div>
@@ -937,7 +969,7 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
             />
           ))
         )}
-        <div ref={endRef} />
+        </div>
       </div>
       <form
         onSubmit={(e) => {
@@ -1298,7 +1330,37 @@ function MessageMenu({
   onDelete: (skipConfirm: boolean) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
+
+  // Posiciona o menu na tela: embaixo do botão (ou do mouse), e se não
+  // couber embaixo abre pra cima; nunca sai pelas bordas.
+  useLayoutEffect(() => {
+    const menu = open ? floatRef.current : null;
+    if (!menu) return;
+    const w = menu.offsetWidth;
+    const h = menu.offsetHeight;
+    const margin = 8;
+    let left: number;
+    let below: number;
+    let above: number;
+    if (at) {
+      left = at.x;
+      below = at.y;
+      above = at.y - h;
+    } else {
+      const r = btnRef.current?.getBoundingClientRect();
+      if (!r) return;
+      left = r.right - w;
+      below = r.bottom + 4;
+      above = r.top - h - 4;
+    }
+    const top = below + h <= window.innerHeight - margin ? below : Math.max(margin, above);
+    left = Math.max(margin, Math.min(left, window.innerWidth - w - margin));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    menu.style.visibility = "visible";
+  }, [open, at]);
 
   useEffect(() => {
     if (!open) return;
@@ -1314,11 +1376,13 @@ function MessageMenu({
     }
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
-    if (at) window.addEventListener("wheel", onScroll, { passive: true });
+    window.addEventListener("wheel", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("wheel", onScroll);
+      window.removeEventListener("resize", onScroll);
     };
   }, [open, at, setOpen]);
 
@@ -1368,6 +1432,7 @@ function MessageMenu({
       className={`absolute right-3 -top-3 z-20 ${open ? "" : "opacity-0 group-hover:opacity-100"}`}
     >
       <button
+        ref={btnRef}
         type="button"
         onClick={() => setOpen(!open)}
         aria-label="Mais opções"
@@ -1376,20 +1441,11 @@ function MessageMenu({
       >
         <MoreHorizontal className="h-5 w-5" />
       </button>
-      {open && !at && (
-        <div className="absolute right-0 top-full mt-1 w-44 rounded-lg border border-border bg-card-3 p-1.5 shadow-xl">
-          {items}
-        </div>
-      )}
       {open &&
-        at &&
         createPortal(
           <div
             ref={floatRef}
-            style={{
-              left: Math.min(at.x, window.innerWidth - 184),
-              top: Math.min(at.y, window.innerHeight - (own ? 124 : 52)),
-            }}
+            style={{ left: 0, top: 0, visibility: "hidden" }}
             className="fixed z-[60] w-44 rounded-lg border border-border bg-card-3 p-1.5 shadow-xl"
           >
             {items}
