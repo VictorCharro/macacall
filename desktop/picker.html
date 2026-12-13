@@ -8,126 +8,164 @@
   html, body {
     margin: 0;
     height: 100%;
-    background: #1e1f22;
+    background: #313338;
     color: #f2f3f5;
     font-family: "Segoe UI", Inter, -apple-system, Arial, sans-serif;
-    -webkit-app-region: drag;
     display: flex;
     flex-direction: column;
     overflow: hidden;
     user-select: none;
   }
   .header {
-    padding: 16px 20px 4px;
+    position: relative;
+    padding: 22px 24px 0;
+    text-align: center;
+    -webkit-app-region: drag;
   }
-  h1 { font-size: 15px; margin: 0 0 2px; font-weight: 700; color: #ffffff; }
-  p { font-size: 12px; color: #b5bac1; margin: 0; }
+  .header .emoji { font-size: 34px; line-height: 1; }
+  h1 { font-size: 20px; margin: 8px 0 4px; font-weight: 800; color: #fff; }
+  .subtitle { font-size: 13px; color: #b5bac1; margin: 0; }
+  .close {
+    position: absolute; top: 14px; right: 14px;
+    width: 30px; height: 30px; border-radius: 6px;
+    border: none; background: transparent; color: #b5bac1;
+    font-size: 20px; line-height: 1; cursor: pointer;
+    -webkit-app-region: no-drag;
+  }
+  .close:hover { background: #3f4147; color: #fff; }
+
+  .tabs {
+    display: flex; gap: 22px;
+    padding: 18px 24px 0;
+    border-bottom: 1px solid #3f4147;
+  }
+  .tab {
+    background: none; border: none; cursor: pointer;
+    color: #b5bac1; font-size: 14px; font-weight: 600; font-family: inherit;
+    padding: 0 0 10px; border-bottom: 2px solid transparent;
+  }
+  .tab:hover { color: #dbdee1; }
+  .tab.active { color: #fff; border-bottom-color: #5865f2; }
+
   .grid {
     flex: 1;
     overflow-y: auto;
-    overflow-x: hidden;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 14px;
-    padding: 14px 20px;
-    -webkit-app-region: no-drag;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 16px;
+    padding: 18px 24px;
     align-content: start;
   }
+  .grid::-webkit-scrollbar { width: 8px; }
+  .grid::-webkit-scrollbar-thumb { background: #1e1f22; border-radius: 4px; }
   .source {
-    width: 100%;
-    background: #2b2d31;
-    border: 2px solid transparent;
-    border-radius: 8px;
-    padding: 8px;
+    background: transparent;
+    border: none;
+    padding: 0;
     cursor: pointer;
-    text-align: left;
+    text-align: center;
+    font-family: inherit;
   }
-  .source:hover { border-color: #5865f2; }
+  .thumbwrap {
+    border: 3px solid transparent;
+    border-radius: 10px;
+    padding: 3px;
+    transition: border-color .12s;
+  }
+  .source:hover .thumbwrap { border-color: #4e5058; }
+  .source.selected .thumbwrap { border-color: #5865f2; }
   .thumb {
     width: 100%;
     aspect-ratio: 16 / 9;
-    object-fit: cover;
-    border-radius: 4px;
+    object-fit: contain;
+    border-radius: 6px;
     background: #1e1f22;
     display: block;
   }
-  .name {
-    font-size: 11px;
-    color: #dbdee1;
-    margin-top: 6px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .label {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    margin-top: 8px; font-size: 13px; font-weight: 600; color: #dbdee1;
   }
-  .empty {
-    padding: 20px;
-    font-size: 13px;
-    color: #b5bac1;
-  }
-  .actions {
-    display: flex;
-    justify-content: flex-end;
-    padding: 12px 18px;
-    background: #2b2d31;
-    -webkit-app-region: no-drag;
-  }
-  button {
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    border: none;
-    border-radius: 6px;
-    padding: 9px 16px;
-    cursor: pointer;
-    background: transparent;
-    color: #b5bac1;
-  }
-  button:hover { color: #fff; }
-  .source.selected { border-color: #5865f2; background: #35373c; }
+  .label img { width: 16px; height: 16px; flex: none; }
+  .label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty { grid-column: 1 / -1; padding: 30px; text-align: center; font-size: 13px; color: #b5bac1; }
+
   .audio {
-    max-height: 180px;
-    overflow-y: auto;
-    margin: 0 20px 10px;
-    padding: 10px 12px;
+    margin: 0 24px 12px;
+    padding: 10px 14px;
     background: #2b2d31;
     border-radius: 8px;
-    -webkit-app-region: no-drag;
+    max-height: 170px;
+    overflow-y: auto;
   }
   .audio h2 { font-size: 13px; margin: 0 0 2px; color: #fff; }
+  .audio p { font-size: 12px; color: #949ba4; margin: 0 0 6px; }
   .audio label {
     display: flex; align-items: center; gap: 8px;
-    font-size: 13px; color: #dbdee1; padding: 5px 2px; cursor: pointer;
+    font-size: 13px; color: #dbdee1; padding: 4px 2px; cursor: pointer;
   }
   .audio label.fixed { color: #949ba4; cursor: default; }
   .audio .tag { margin-left: auto; font-size: 11px; color: #949ba4; }
   .audio input { width: 16px; height: 16px; accent-color: #5865f2; }
-  .primary { background: #5865f2; color: #fff; }
-  .primary:disabled { opacity: .5; cursor: default; }
-  .primary:hover:not(:disabled) { background: #4752c4; color: #fff; }
+
+  .actions {
+    display: flex; justify-content: flex-end; gap: 8px;
+    padding: 14px 20px;
+    background: #2b2d31;
+  }
+  button.btn {
+    font-family: inherit; font-size: 14px; font-weight: 600;
+    border: none; border-radius: 6px; padding: 10px 18px; cursor: pointer;
+  }
+  .ghost { background: transparent; color: #dbdee1; }
+  .ghost:hover { text-decoration: underline; }
+  .primary { background: #5865f2; color: #fff; min-width: 110px; }
+  .primary:hover:not(:disabled) { background: #4752c4; }
+  .primary:disabled { opacity: .5; cursor: not-allowed; }
 </style>
 </head>
 <body>
   <div class="header">
-    <h1>🐒 Compartilhar tela</h1>
-    <p>Escolha uma tela ou janela pra compartilhar</p>
+    <div class="emoji">🐒</div>
+    <h1>Transmitir tela</h1>
+    <p class="subtitle">Escolha o que mostrar pro bando</p>
+    <button class="close" id="close" title="Fechar">×</button>
   </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="window">Aplicativos</button>
+    <button class="tab" data-tab="screen">Telas</button>
+  </div>
+
   <div class="grid" id="grid"></div>
+
   <div class="audio" id="audio" hidden>
     <h2>Compartilhar som dos seguintes apps</h2>
     <p>Desmarque um app pra deixar o som dele fora da transmissão. Você continua ouvindo normalmente.</p>
     <div id="apps"></div>
   </div>
+
   <div class="actions">
-    <button id="cancel">Cancelar</button>
-    <button id="go" class="primary" disabled>Transmitir</button>
+    <button class="btn ghost" id="cancel">Cancelar</button>
+    <button class="btn primary" id="go" disabled>Transmitir</button>
   </div>
 
   <script>
-    let selected = null;
+    let sources = [];
     let audioApps = null;
+    let tab = "window";
+    let selected = null;
     const go = document.getElementById("go");
+    const grid = document.getElementById("grid");
 
-    document.getElementById("cancel").onclick = () => window.pickerAPI.cancel();
+    const cancel = () => window.pickerAPI.cancel();
+    document.getElementById("cancel").onclick = cancel;
+    document.getElementById("close").onclick = cancel;
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") cancel();
+      if (e.key === "Enter" && selected) go.click();
+    });
+
     go.onclick = () => {
       if (!selected) return;
       const muted = audioApps
@@ -138,65 +176,96 @@
       window.pickerAPI.choose(selected, muted);
     };
 
-    function text(tag, className, value) {
-      const el = document.createElement(tag);
-      if (className) el.className = className;
-      el.textContent = value;
-      return el;
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.onclick = () => {
+        tab = btn.dataset.tab;
+        document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
+        render();
+      };
+    });
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    function render() {
+      grid.replaceChildren();
+      const list = sources.filter((s) => s.kind === tab);
+      if (!list.length) {
+        grid.appendChild(el("div", "empty", tab === "window" ? "Nenhum aplicativo aberto." : "Nenhuma tela encontrada."));
+        return;
+      }
+      list.forEach((source, i) => {
+        const btn = el("button", "source");
+        if (source.id === selected) btn.classList.add("selected");
+        const wrap = el("div", "thumbwrap");
+        const img = el("img", "thumb");
+        img.src = source.thumbnail;
+        img.alt = "";
+        wrap.appendChild(img);
+        btn.appendChild(wrap);
+        const label = el("div", "label");
+        if (source.icon) {
+          const icon = el("img");
+          icon.src = source.icon;
+          icon.alt = "";
+          label.appendChild(icon);
+        }
+        label.appendChild(el("span", "", source.kind === "screen" && list.length > 1 ? `Tela ${i + 1}` : source.name));
+        btn.appendChild(label);
+        btn.onclick = () => {
+          selected = source.id;
+          go.disabled = false;
+          render();
+        };
+        btn.ondblclick = () => {
+          selected = source.id;
+          go.click();
+        };
+        grid.appendChild(btn);
+      });
+    }
+
+    function renderAudio() {
+      if (!audioApps) return;
+      document.getElementById("audio").hidden = false;
+      const list = document.getElementById("apps");
+      const self = el("label", "fixed");
+      const selfBox = el("input");
+      selfBox.type = "checkbox";
+      selfBox.disabled = true;
+      self.appendChild(selfBox);
+      self.appendChild(el("span", "", "MacaCall (voz da call)"));
+      self.appendChild(el("span", "tag", "sempre sem som"));
+      list.appendChild(self);
+      if (!audioApps.length) {
+        list.appendChild(el("p", "", "Nenhum outro app tocando som agora. Os que começarem a tocar entram sozinhos."));
+      }
+      audioApps.forEach((app) => {
+        const row = el("label");
+        const box = el("input");
+        box.type = "checkbox";
+        box.checked = app.checked;
+        box.dataset.key = app.key;
+        row.appendChild(box);
+        row.appendChild(el("span", "", app.name));
+        list.appendChild(row);
+      });
     }
 
     window.pickerAPI.onSources((data) => {
-      const sources = data.sources || [];
+      sources = data.sources || [];
       audioApps = data.audioApps;
-      const grid = document.getElementById("grid");
-      if (!sources.length) {
-        grid.appendChild(text("div", "empty", "Nenhuma tela ou janela encontrada."));
+      // Sem nenhum app aberto, já abre na aba de telas.
+      if (!sources.some((s) => s.kind === "window")) {
+        tab = "screen";
+        document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === "screen"));
       }
-      sources.forEach((source) => {
-        const btn = document.createElement("button");
-        btn.className = "source";
-        const img = document.createElement("img");
-        img.className = "thumb";
-        img.src = source.thumbnail;
-        img.alt = "";
-        btn.appendChild(img);
-        btn.appendChild(text("div", "name", source.name));
-        btn.onclick = () => {
-          document.querySelectorAll(".source.selected").forEach((el) => el.classList.remove("selected"));
-          btn.classList.add("selected");
-          selected = source.id;
-          go.disabled = false;
-        };
-        btn.ondblclick = () => go.click();
-        grid.appendChild(btn);
-      });
-
-      if (audioApps) {
-        document.getElementById("audio").hidden = false;
-        const list = document.getElementById("apps");
-        const self = document.createElement("label");
-        self.className = "fixed";
-        const selfBox = document.createElement("input");
-        selfBox.type = "checkbox";
-        selfBox.disabled = true;
-        self.appendChild(selfBox);
-        self.appendChild(text("span", "", "MacaCall (voz da call)"));
-        self.appendChild(text("span", "tag", "sempre sem som"));
-        list.appendChild(self);
-        if (!audioApps.length) {
-          list.appendChild(text("p", "", "Nenhum outro app tocando som agora. Os que começarem a tocar entram sozinhos."));
-        }
-        audioApps.forEach((app) => {
-          const row = document.createElement("label");
-          const box = document.createElement("input");
-          box.type = "checkbox";
-          box.checked = app.checked;
-          box.dataset.key = app.key;
-          row.appendChild(box);
-          row.appendChild(text("span", "", app.name));
-          list.appendChild(row);
-        });
-      }
+      render();
+      renderAudio();
     });
   </script>
 </body>

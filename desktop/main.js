@@ -258,6 +258,18 @@ function updateButtonScript(titleBarHeight) {
   })();`;
 }
 
+// Janelas auxiliares (seletor de tela, diálogos) abrem centralizadas sobre a
+// janela do MacaCall -- sem isso o Windows põe no monitor principal, que com
+// 2 monitores pode ser o outro.
+function centeredOnMain(width, height) {
+  if (!mainWindow || mainWindow.isDestroyed()) return {};
+  const b = mainWindow.getBounds();
+  return {
+    x: Math.round(b.x + (b.width - width) / 2),
+    y: Math.round(b.y + (b.height - height) / 2),
+  };
+}
+
 // Lists available screens/windows (and, on Windows with the helper, the apps
 // currently playing sound) and shows a small themed picker (picker.html +
 // picker-preload.js). Resolves to { source } or null if cancelled/closed.
@@ -268,13 +280,16 @@ async function pickScreenSource({ withAudio }) {
     desktopCapturer.getSources({
       types: ["screen", "window"],
       thumbnailSize: { width: 480, height: 270 },
+      fetchWindowIcons: true,
     }),
     withAudio && canCaptureAppAudio() ? listAudioApps() : Promise.resolve(null),
   ]);
   const sources = rawSources.map((s) => ({
     id: s.id,
     name: s.name,
+    kind: s.id.startsWith("screen:") ? "screen" : "window",
     thumbnail: s.thumbnail.toDataURL(),
+    icon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : null,
   }));
   const muted = new Set(loadAudioPrefs().mutedExes);
   const audioApps = apps
@@ -289,9 +304,12 @@ async function pickScreenSource({ withAudio }) {
       resolve(value);
     };
 
+    const PICKER_W = 860;
+    const PICKER_H = 680;
     const picker = new BrowserWindow({
-      width: 820,
-      height: 640,
+      width: PICKER_W,
+      height: PICKER_H,
+      ...centeredOnMain(PICKER_W, PICKER_H),
       parent: mainWindow ?? undefined,
       modal: !!mainWindow,
       resizable: false,
@@ -521,6 +539,7 @@ function showCustomDialog({ title, message, icon, buttons = ["OK"], defaultIndex
     const dlg = new BrowserWindow({
       width: 380,
       height: 190,
+      ...centeredOnMain(380, 190),
       parent: mainWindow ?? undefined,
       modal: !!mainWindow,
       resizable: false,
