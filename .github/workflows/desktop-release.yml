@@ -60,7 +60,7 @@ jobs:
         shell: pwsh
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && cl /nologo /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE native\audiocap.cpp /Fe:native\macacall-audiocap.exe /link ole32.lib mmdevapi.lib version.lib uuid.lib"
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && cl /nologo /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE native\audiocap.cpp /Fe:native\macacall-audiocap.exe /link ole32.lib mmdevapi.lib version.lib uuid.lib user32.lib"
           if (!(Test-Path native\macacall-audiocap.exe)) { exit 1 }
 
       - run: npm install --no-audit --no-fund

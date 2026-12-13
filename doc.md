@@ -197,7 +197,11 @@ do app** -- o resto é secundário.
     na call + quem fala (useFastSpeaking) via IPC `overlay-update`; main.js
     abre `overlay.html` numa janela transparente, sempre no topo, sem foco e
     sem clique (`setIgnoreMouseEvents`), no canto escolhido do monitor
-    principal. Só aparece em call e com a janela do MacaCall fora de foco.
+    principal. Só aparece em call **com jogo em primeiro plano**: o helper
+    nativo roda `--foreground` (só em call com overlay ligado) e avisa a
+    janela da frente + se cobre o monitor inteiro; navegador, Explorer,
+    players e o próprio MacaCall ficam de fora (`NOT_GAMES` em main.js).
+    Jogo em janela que não ocupa a tela toda não conta como jogo.
     Não aparece sobre jogo em tela cheia exclusiva (só janela/borderless).
     Liga/desliga e canto na aba "Overlay" das Configurações (`lib/overlay.ts`).
   - **Indicador de conexão de cada um**: `PingPresence` (CallLiveKitSession)

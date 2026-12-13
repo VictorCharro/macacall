@@ -713,14 +713,75 @@ function ensureOverlayWindow() {
   return overlayWin;
 }
 
+// Só com JOGO na frente: o helper nativo (--foreground) avisa qual janela
+// está em primeiro plano e se ela cobre o monitor inteiro (tela cheia ou
+// sem borda). Navegador, Explorer, players e o próprio MacaCall não contam.
+// Sem o helper (fora do Windows): cai no jeito antigo (MacaCall fora de foco).
+const NOT_GAMES = new Set(
+  [
+    "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "opera_gx.exe", "brave.exe", "vivaldi.exe",
+    "explorer.exe", "macacall.exe", "discord.exe", "code.exe", "vlc.exe", "mpc-hc64.exe", "mpc-be64.exe",
+    "potplayermini64.exe", "mpv.exe", "spotify.exe", "whatsapp.exe", "obs64.exe", "teams.exe", "ms-teams.exe",
+    "applicationframehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "lockapp.exe",
+  ].map((n) => n.toLowerCase()),
+);
+let fgWatcher = null;
+let fgInfo = null; // { pid, exe, full }
+
+function startForegroundWatch() {
+  if (fgWatcher || process.platform !== "win32" || !fs.existsSync(audiocapPath())) return;
+  try {
+    const child = spawn(audiocapPath(), ["--foreground"], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    fgWatcher = child;
+    let buf = "";
+    child.stdout.on("data", (chunk) => {
+      buf += chunk.toString("utf8");
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        try {
+          fgInfo = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        refreshOverlay();
+      }
+    });
+    child.on("exit", () => {
+      if (fgWatcher === child) fgWatcher = null;
+      fgInfo = null;
+    });
+  } catch {
+    fgWatcher = null;
+  }
+}
+
+function stopForegroundWatch() {
+  if (!fgWatcher) return;
+  try {
+    fgWatcher.stdin.end();
+    fgWatcher.kill();
+  } catch {
+    // já saiu
+  }
+  fgWatcher = null;
+  fgInfo = null;
+}
+
+function gameInFront() {
+  if (!fgWatcher) return mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused();
+  if (!fgInfo || !fgInfo.full || fgInfo.pid === process.pid) return false;
+  return !NOT_GAMES.has(String(fgInfo.exe || "").toLowerCase());
+}
+
 function refreshOverlay() {
-  const show =
-    overlayState &&
-    overlayState.enabled &&
-    overlayState.people.length > 0 &&
-    mainWindow &&
-    !mainWindow.isDestroyed() &&
-    !mainWindow.isFocused();
+  const wanted =
+    overlayState && overlayState.enabled && overlayState.people.length > 0 && mainWindow && !mainWindow.isDestroyed();
+  // O vigia da janela em primeiro plano só roda em call com overlay ligado.
+  if (wanted) startForegroundWatch();
+  else stopForegroundWatch();
+  const show = wanted && gameInFront();
 
   if (!show) {
     if (overlayWin && !overlayWin.isDestroyed()) overlayWin.hide();
@@ -768,6 +829,7 @@ ipcMain.on("overlay-update", (event, state) => {
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
+  stopForegroundWatch();
   try {
     uiohook?.stop();
   } catch {

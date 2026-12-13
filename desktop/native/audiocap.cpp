@@ -9,6 +9,7 @@
 // Electron expõem isso. Daí este executável.
 //
 // Uso:
+//   macacall-audiocap --foreground   (janela em primeiro plano, pro overlay)
 //   macacall-audiocap --list
 //       JSON no stdout: [{"pid":123,"exe":"chrome.exe","name":"Google Chrome"}]
 //       com cada processo que tem sessão de áudio no dispositivo padrão.
@@ -325,11 +326,64 @@ static int capture(bool include, DWORD pid) {
   }
 }
 
+// --foreground: a cada 500 ms olha qual janela está em primeiro plano e
+// imprime uma linha JSON quando muda: {"pid":123,"exe":"jogo.exe","full":true}.
+// "full" = a janela cobre o monitor inteiro (tela cheia ou sem borda). O
+// MacaCall usa isso pra mostrar o overlay só com jogo na frente. Sai
+// quando o stdin fecha (o MacaCall fechou).
+static DWORD WINAPI stdinWatch(LPVOID) {
+  char buf[64];
+  DWORD n = 0;
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+  while (ReadFile(in, buf, sizeof buf, &n, nullptr) && n > 0) {
+  }
+  ExitProcess(0);
+  return 0;
+}
+
+static int watchForeground() {
+  CreateThread(nullptr, 0, stdinWatch, nullptr, 0, nullptr);
+  std::string last;
+  HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+  for (;;) {
+    HWND hwnd = GetForegroundWindow();
+    DWORD pid = 0;
+    bool full = false;
+    std::wstring exe;
+    if (hwnd) {
+      GetWindowThreadProcessId(hwnd, &pid);
+      RECT wr{};
+      MONITORINFO mi{};
+      mi.cbSize = sizeof mi;
+      HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+      if (GetWindowRect(hwnd, &wr) && mon && GetMonitorInfoW(mon, &mi)) {
+        const RECT& m = mi.rcMonitor;
+        full = wr.left <= m.left && wr.top <= m.top && wr.right >= m.right && wr.bottom >= m.bottom;
+      }
+      // Área de trabalho/barra de tarefas também "cobrem" o monitor.
+      wchar_t cls[64] = {0};
+      GetClassNameW(hwnd, cls, 63);
+      if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 || wcscmp(cls, L"Shell_TrayWnd") == 0) full = false;
+      std::wstring path = processPath(pid);
+      size_t slash = path.find_last_of(L"\\/");
+      exe = slash == std::wstring::npos ? path : path.substr(slash + 1);
+    }
+    std::string line = "{\"pid\":" + std::to_string(pid) + ",\"exe\":\"" + jsonEscape(toUtf8(exe)) +
+                       "\",\"full\":" + (full ? "true" : "false") + "}\n";
+    if (line != last) {
+      last = line;
+      writeAll(out, line.data(), (DWORD)line.size());
+    }
+    Sleep(500);
+  }
+}
+
 int wmain(int argc, wchar_t** argv) {
   _setmode(_fileno(stdout), _O_BINARY);
   if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return 1;
 
   if (argc >= 2 && wcscmp(argv[1], L"--list") == 0) return listSessions();
+  if (argc >= 2 && wcscmp(argv[1], L"--foreground") == 0) return watchForeground();
 
   if (argc >= 4 && wcscmp(argv[1], L"--capture") == 0) {
     bool include = wcscmp(argv[2], L"include") == 0;
@@ -338,6 +392,6 @@ int wmain(int argc, wchar_t** argv) {
     if ((include || exclude) && pid != 0) return capture(include, pid);
   }
 
-  fprintf(stderr, "uso: macacall-audiocap --list | --capture include|exclude <pid>\n");
+  fprintf(stderr, "uso: macacall-audiocap --list | --foreground | --capture include|exclude <pid>\n");
   return 1;
 }
