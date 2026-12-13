@@ -167,6 +167,11 @@ do app** -- o resto é secundário.
   - **Buffer na transmissão**: `SmoothScreenShare` põe `jitterBufferTarget`
     = 200 ms nos receivers de tela e áudio da tela (voz fica sem atraso).
   - Tela cheia: cursor, nome e controles somem depois de 2s parado.
+  - **Avatares de macaco** (`src/lib/avatar.ts`): SVG próprio gerado no
+    navegador a partir do id da pessoa (pelo, cara, olhos, boca, topete,
+    acessório e fundo sorteados; mesmo id = mesmo macaco). Sem Dicebear.
+  - Câmera desligada fica publicada como "mutada": `CallStage` filtra câmeras
+    mutadas pra o tile voltar pro avatar (antes ficava preto).
   - Botões "Link" (topo) e "grade" (call) foram removidos a pedido; clicar
     no tile em destaque volta pra grade.
 

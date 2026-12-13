@@ -88,7 +88,13 @@ export function CallInterface({
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [forceGrid, setForceGrid] = useState(false);
   const participants = useParticipants();
-  const videoTracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare]);
+  // Câmera desligada continua publicada (só "mutada") -- sem esse filtro o
+  // tile ficava preto em vez de voltar pro avatar.
+  const videoTracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare]).filter(
+    (t) =>
+      t.source === Track.Source.ScreenShare ||
+      (t.publication && !t.publication.isMuted && t.publication.track),
+  );
 
   const videoParticipantKeys = new Set(
     videoTracks.map((t) => `${t.participant.identity}:${t.source}`),

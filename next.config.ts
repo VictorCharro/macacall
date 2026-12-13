@@ -1,10 +1,6 @@
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {
-  images: {
-    // Avatares gerados (lib/avatar.ts).
-    remotePatterns: [{ protocol: "https", hostname: "api.dicebear.com" }],
-  },
-};
+// Avatares são SVGs gerados no próprio app (lib/avatar.ts), sem imagem remota.
+const nextConfig: NextConfig = {};
 
 export default nextConfig;
