@@ -15,13 +15,6 @@ const fs = require("fs");
 const { execFile, spawn } = require("child_process");
 const { autoUpdater } = require("electron-updater");
 
-// H264 pela placa de vídeo no Windows: o WebRTC usa o perfil "constrained
-// baseline" (42e01f) e o encoder Media Foundation do Chromium só aceita esse
-// perfil com esta feature ligada -- sem ela a transmissão caía no OpenH264
-// (processador), que pesa e faz a resolução cair. Feature desconhecida é
-// ignorada pelo Chromium, então não quebra nada se o nome mudar.
-app.commandLine.appendSwitch("enable-features", "MediaFoundationH264CbpEncoding");
-
 const APP_URL = "https://macacall.vercel.app";
 const ICON_PATH = path.join(__dirname, "icon.ico");
 
