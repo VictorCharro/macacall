@@ -26,7 +26,7 @@ import {
   type ChatMessage,
   type Member,
 } from "@/components/LobbyProvider";
-import { CallInterface } from "@/components/CallStage";
+import { CallHeaderInfo, CallInterface, ScreensOnlyButton } from "@/components/CallStage";
 import { SettingsModal } from "@/components/SettingsModal";
 import { ShortcutHandler } from "@/components/ShortcutHandler";
 import { MuteSounds } from "@/components/MuteSounds";
@@ -124,7 +124,7 @@ function isVoice(slug: string) {
 
 function AppShell() {
   const { activeChannel, setActiveChannel } = useLobby();
-  const { connected } = useCall();
+  const { connected, activeCall } = useCall();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(true);
 
@@ -141,6 +141,9 @@ function AppShell() {
 
   const textDef = TEXT_CHANNELS.find((c) => c.slug === activeChannel);
   const voiceDef = VOICE_CHANNELS.find((c) => c.slug === activeChannel);
+  // Vendo o canal de voz em que está conectado: as infos da call vão pra esta
+  // mesma barra (antes eram duas barras empilhadas).
+  const inThisCall = Boolean(voiceDef && connected && activeCall?.roomId === activeChannel);
 
   return (
     <div className="fixed inset-0 flex overflow-hidden bg-background">
@@ -182,7 +185,9 @@ function AppShell() {
           <h1 className="truncate font-bold text-accent">
             {voiceDef?.name ?? textDef?.name}
           </h1>
+          {inThisCall && <CallHeaderInfo />}
           <div className="ml-auto flex items-center gap-1">
+            {inThisCall && <ScreensOnlyButton />}
             <button
               type="button"
               onClick={() => setMembersOpen((v) => !v)}

@@ -294,52 +294,6 @@ export function CallInterface({
         compact && !chatHidden ? "" : "min-h-0 flex-1"
       }`}
     >
-      <header className="z-20 flex h-12 shrink-0 items-center justify-between border-b border-border-soft bg-card-3/90 px-4 backdrop-blur">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-1 text-xs font-bold text-secondary">
-            <Radio className="h-3.5 w-3.5 animate-pulse" />
-            <span>AO VIVO</span>
-          </div>
-          <div className="flex min-w-0 items-center gap-2 text-sm font-bold text-accent">
-            <span className="truncate">{channelName}</span>
-            <span className="shrink-0 text-xs font-normal text-muted">
-              ({participants.length}{" "}
-              {participants.length === 1 ? "macaco conectado" : "macacos conectados"})
-            </span>
-          </div>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {onToggleStageCollapsed && (
-            <button
-              type="button"
-              onClick={onToggleStageCollapsed}
-              title={stageCollapsed ? "Mostrar vídeo" : "Minimizar vídeo"}
-              aria-label={stageCollapsed ? "Mostrar vídeo" : "Minimizar vídeo"}
-              className="rounded-lg bg-card-2 p-1.5 text-muted transition hover:text-accent"
-            >
-              {stageCollapsed ? (
-                <Maximize2 className="h-4 w-4" />
-              ) : (
-                <Minimize2 className="h-4 w-4" />
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setScreensOnly(!screensOnly)}
-            title={screensOnly ? "Mostrar todo mundo" : "Mostrar apenas telas compartilhadas"}
-            aria-label={screensOnly ? "Mostrar todo mundo" : "Mostrar apenas telas compartilhadas"}
-            className={`rounded-lg p-1.5 transition ${
-              screensOnly
-                ? "bg-secondary/20 text-secondary"
-                : "bg-card-2 text-muted hover:text-accent"
-            }`}
-          >
-            <Monitor className="h-4 w-4" />
-          </button>
-        </div>
-      </header>
 
       {!stageCollapsed && (
         <div
@@ -1004,19 +958,64 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
 }
 
 const SCREENS_ONLY_KEY = "macacall-screens-only";
+const screensOnlyListeners = new Set<(v: boolean) => void>();
 
+// Compartilhado entre o botão no topo (CallHeaderInfo, na barra do app) e o
+// palco da call.
 function useScreensOnly(): [boolean, (value: boolean) => void] {
   const [value, setValue] = useState(() => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem(SCREENS_ONLY_KEY) === "1";
   });
+  useEffect(() => {
+    screensOnlyListeners.add(setValue);
+    return () => {
+      screensOnlyListeners.delete(setValue);
+    };
+  }, []);
   return [
     value,
     (next: boolean) => {
-      setValue(next);
       localStorage.setItem(SCREENS_ONLY_KEY, next ? "1" : "0");
+      screensOnlyListeners.forEach((l) => l(next));
     },
   ];
+}
+
+/**
+ * O que era a segunda barra da call (AO VIVO, quantos macacos, botão de só
+ * telas), agora dentro da barra de cima do app, numa linha só.
+ */
+export function CallHeaderInfo() {
+  const participants = useParticipants();
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1 rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-[11px] font-bold text-secondary">
+        <Radio className="h-3 w-3 animate-pulse" />
+        <span>AO VIVO</span>
+      </div>
+      <span className="hidden shrink-0 text-xs text-muted sm:inline">
+        {participants.length} {participants.length === 1 ? "macaco conectado" : "macacos conectados"}
+      </span>
+    </div>
+  );
+}
+
+export function ScreensOnlyButton() {
+  const [screensOnly, setScreensOnly] = useScreensOnly();
+  return (
+    <button
+      type="button"
+      onClick={() => setScreensOnly(!screensOnly)}
+      title={screensOnly ? "Mostrar todo mundo" : "Mostrar apenas telas compartilhadas"}
+      aria-label={screensOnly ? "Mostrar todo mundo" : "Mostrar apenas telas compartilhadas"}
+      className={`rounded p-1.5 transition ${
+        screensOnly ? "bg-secondary/20 text-secondary" : "text-muted hover:text-accent"
+      }`}
+    >
+      <Monitor className="h-5 w-5" />
+    </button>
+  );
 }
 
 function useElementSize(ref: React.RefObject<HTMLElement | null>) {
