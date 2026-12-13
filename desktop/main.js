@@ -8,6 +8,7 @@ const {
   ipcMain,
   desktopCapturer,
   globalShortcut,
+  screen,
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
@@ -215,6 +216,12 @@ function createWindow() {
     event.preventDefault();
     mainWindow.hide();
   });
+
+  // Overlay aparece quando você sai da janela do MacaCall (foi pro jogo).
+  mainWindow.on("focus", refreshOverlay);
+  mainWindow.on("blur", refreshOverlay);
+  mainWindow.on("hide", refreshOverlay);
+  mainWindow.on("minimize", refreshOverlay);
 }
 
 // Builds a small pill button next to the native minimize/maximize/close
@@ -638,6 +645,125 @@ ipcMain.handle("shortcuts-set", (event, map) => {
     if (!ok) failed.push(action);
   }
   return failed;
+});
+
+// Overlay (igual ao do Discord): quem está na call no cantinho da tela,
+// por cima do jogo, com o anel verde de quem fala. Janela transparente,
+// sempre no topo, que não pega foco nem clique (o mouse passa direto pro
+// jogo). Só aparece em call e com a janela do MacaCall fora de foco.
+// Funciona por cima de jogo em janela / tela cheia sem borda; em tela cheia
+// exclusiva o Windows põe o jogo acima de qualquer janela.
+const OVERLAY_W = 250;
+const OVERLAY_ROW = 36;
+const OVERLAY_MAX_ROWS = 12;
+let overlayWin = null;
+let overlayState = null;
+let overlayTopTimer = null;
+
+function overlayBounds(state) {
+  const rows = Math.min(state.people.length, OVERLAY_MAX_ROWS) + (state.people.length > OVERLAY_MAX_ROWS ? 1 : 0);
+  const height = rows * OVERLAY_ROW + 16;
+  const area = screen.getPrimaryDisplay().workArea;
+  const margin = 12;
+  const right = state.corner.endsWith("right");
+  const bottom = state.corner.startsWith("bottom");
+  return {
+    x: Math.round(right ? area.x + area.width - OVERLAY_W - margin : area.x + margin),
+    y: Math.round(bottom ? area.y + area.height - height - margin : area.y + margin),
+    width: OVERLAY_W,
+    height,
+  };
+}
+
+function ensureOverlayWindow() {
+  if (overlayWin && !overlayWin.isDestroyed()) return overlayWin;
+  overlayWin = new BrowserWindow({
+    width: OVERLAY_W,
+    height: 100,
+    frame: false,
+    transparent: true,
+    backgroundColor: "#00000000",
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    focusable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "overlay-preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  overlayWin.setIgnoreMouseEvents(true);
+  overlayWin.setAlwaysOnTop(true, "screen-saver");
+  overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayWin.loadFile(path.join(__dirname, "overlay.html"));
+  overlayWin.webContents.on("did-finish-load", () => {
+    overlayWin?.webContents.send("overlay-state", overlayState);
+  });
+  overlayWin.on("closed", () => {
+    overlayWin = null;
+  });
+  return overlayWin;
+}
+
+function refreshOverlay() {
+  const show =
+    overlayState &&
+    overlayState.enabled &&
+    overlayState.people.length > 0 &&
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    !mainWindow.isFocused();
+
+  if (!show) {
+    if (overlayWin && !overlayWin.isDestroyed()) overlayWin.hide();
+    if (overlayTopTimer) clearInterval(overlayTopTimer);
+    overlayTopTimer = null;
+    return;
+  }
+  const win = ensureOverlayWindow();
+  win.setBounds(overlayBounds(overlayState));
+  win.webContents.send("overlay-state", overlayState);
+  if (!win.isVisible()) win.showInactive();
+  // Jogo em tela cheia sem borda também fica "sempre no topo": reafirma de
+  // tempos em tempos pra o overlay não sumir atrás dele.
+  if (!overlayTopTimer) {
+    overlayTopTimer = setInterval(() => {
+      if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) {
+        overlayWin.setAlwaysOnTop(true, "screen-saver");
+        overlayWin.moveTop();
+      }
+    }, 3000);
+  }
+}
+
+const OVERLAY_CORNERS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
+
+ipcMain.on("overlay-update", (event, state) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  if (!state || !Array.isArray(state.people)) {
+    overlayState = null;
+  } else {
+    overlayState = {
+      enabled: Boolean(state.enabled),
+      corner: OVERLAY_CORNERS.has(state.corner) ? state.corner : "top-left",
+      people: state.people.slice(0, 50).map((p) => ({
+        name: String(p?.name ?? "").slice(0, 40),
+        avatar: typeof p?.avatar === "string" && p.avatar.length < 20000 ? p.avatar : "",
+        speaking: Boolean(p?.speaking),
+        muted: Boolean(p?.muted),
+        deafened: Boolean(p?.deafened),
+      })),
+    };
+  }
+  refreshOverlay();
 });
 
 app.on("will-quit", () => {

@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld("macacallUpdater", {
 // main.js). O site (src/lib/desktopAudio.ts) usa isso quando existe; no
 // navegador normal window.macacallDesktop nem existe.
 contextBridge.exposeInMainWorld("macacallDesktop", {
+  // Overlay por cima do jogo (ver "Overlay" em main.js).
+  overlay: {
+    update: (state) => ipcRenderer.send("overlay-update", state),
+  },
   // Atalhos globais de mutar/ensurdecer (ver "Atalhos globais" em main.js).
   shortcuts: {
     set: (map) => ipcRenderer.invoke("shortcuts-set", map),

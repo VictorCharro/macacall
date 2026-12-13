@@ -24,6 +24,7 @@ import {
 import "@livekit/components-styles";
 import { playSound } from "@/lib/sounds";
 import { useLobby } from "@/components/LobbyProvider";
+import { OverlaySync } from "@/components/OverlaySync";
 import { usePingMs } from "@/components/PingIndicator";
 import { isWatching, onWatchingChange } from "@/lib/watching";
 import { noiseFilterEnabled, onNoiseFilterChange } from "@/lib/noiseFilter";
@@ -108,6 +109,7 @@ export default function CallLiveKitSession({
       <JoinLeaveSounds />
       <ScreenWatchManager />
       <PingPresence />
+      <OverlaySync />
       <CallRoomRef roomRef={roomRef} />
       <NoiseFilter />
       <CallDeviceSync

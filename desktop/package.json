@@ -24,7 +24,9 @@
       "logo.png",
       "picker.html",
       "picker-preload.js",
-      "icon.ico"
+      "icon.ico",
+      "overlay.html",
+      "overlay-preload.js"
     ],
     "publish": {
       "provider": "github",

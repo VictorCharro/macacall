@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell, AudioLines } from "lucide-react";
+import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell, AudioLines, Layers } from "lucide-react";
+import { OverlayTab } from "@/components/OverlayTab";
+import { desktopOverlay } from "@/lib/overlay";
 import { noiseFilterEnabled, setNoiseFilterPref } from "@/lib/noiseFilter";
 import { playSound, setSoundsEnabled, soundsEnabled } from "@/lib/sounds";
 import { ShortcutsTab } from "@/components/ShortcutsTab";
@@ -261,11 +263,12 @@ function VoiceVideoTab() {
   );
 }
 
-type SettingsTab = "voice" | "shortcuts";
+type SettingsTab = "voice" | "shortcuts" | "overlay";
 
 const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "voice", label: "Voz e vídeo", icon: SlidersHorizontal },
   { id: "shortcuts", label: "Atalhos", icon: Keyboard },
+  { id: "overlay", label: "Overlay", icon: Layers },
 ];
 
 /**
@@ -275,6 +278,8 @@ const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ classN
  */
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<SettingsTab>("voice");
+  // Overlay só existe no app desktop.
+  const hasOverlay = Boolean(desktopOverlay());
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -310,7 +315,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="flex gap-6 border-b border-border px-6">
-          {TABS.map((t) => (
+          {TABS.filter((t) => t.id !== "overlay" || hasOverlay).map((t) => (
             <button
               key={t.id}
               type="button"
@@ -328,7 +333,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="scroll-hover min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          {tab === "voice" ? <VoiceVideoTab /> : <ShortcutsTab />}
+          {tab === "voice" ? <VoiceVideoTab /> : tab === "shortcuts" ? <ShortcutsTab /> : <OverlayTab />}
         </div>
 
         <div className="flex items-center justify-between gap-3 border-t border-border bg-card-2/40 px-6 py-4">

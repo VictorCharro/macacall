@@ -190,6 +190,13 @@ do app** -- o resto é secundário.
     "Assistir transmissão"; só então assina vídeo + som da tela. Botão de
     olho cortado no tile pra parar de assistir. Destaque automático só pra
     tela assistida (ou a sua).
+  - **Overlay (desktop)**: `OverlaySync` (dentro da call) manda quem está
+    na call + quem fala (useFastSpeaking) via IPC `overlay-update`; main.js
+    abre `overlay.html` numa janela transparente, sempre no topo, sem foco e
+    sem clique (`setIgnoreMouseEvents`), no canto escolhido do monitor
+    principal. Só aparece em call e com a janela do MacaCall fora de foco.
+    Não aparece sobre jogo em tela cheia exclusiva (só janela/borderless).
+    Liga/desliga e canto na aba "Overlay" das Configurações (`lib/overlay.ts`).
   - **Indicador de conexão de cada um**: `PingPresence` (CallLiveKitSession)
     manda o seu ping no atributo `ping` da presença do lobby (só quando muda
     ±25 ms ou de cor); `SignalBars` (PingIndicator.tsx) mostra as barrinhas
