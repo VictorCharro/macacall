@@ -151,7 +151,7 @@ do app** -- o resto é secundário.
     call e no menu do botão direito de qualquer tile): esconde avatares e
     câmeras; salvo em localStorage (`macacall-screens-only`).
   - **Esconder participantes** (igual Discord): com uma tela em destaque,
-    setinha + ícone de pessoas embaixo dela (aparece no hover) esconde/mostra
+    setinha + ícone de pessoas embaixo dela (sempre visível) esconde/mostra
     a faixa de quadros pequenos; salvo em `macacall-hide-strip`.
   - **Volume por tile**: botão ao lado da tela cheia muta/desmuta; passar o
     mouse abre o slider (0–200%). Mesmo estado do slider do botão direito.

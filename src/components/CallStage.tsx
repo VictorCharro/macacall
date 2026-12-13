@@ -225,14 +225,14 @@ export function CallInterface({
         focusHint="Clique pra voltar à grade"
       />
       {otherItems.length > 0 && (
-        // Igual ao Discord: setinha embaixo do destaque esconde/mostra a
-        // faixa de quadros pequenos pra transmissão ficar maior.
+        // Igual ao Discord: setinha embaixo do destaque (sempre visível)
+        // esconde/mostra a faixa de quadros pequenos.
         <button
           type="button"
           onClick={() => setStripHidden(!stripHidden)}
           title={stripHidden ? "Mostrar participantes" : "Esconder participantes"}
           aria-label={stripHidden ? "Mostrar participantes" : "Esconder participantes"}
-          className="mx-auto flex shrink-0 items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-white/80 opacity-0 transition hover:bg-black/70 hover:text-white focus-visible:opacity-100 group-hover/stage:opacity-100"
+          className="mx-auto flex shrink-0 items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-white/80 transition hover:bg-black/70 hover:text-white"
         >
           {stripHidden ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           <Users className="h-3.5 w-3.5" />
