@@ -887,7 +887,8 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
 
     async function sample() {
       const track = trackRef.publication?.track;
-      const codec = trackRef.publication?.mimeType?.split("/")[1]?.toUpperCase();
+      let codec = trackRef.publication?.mimeType?.split("/")[1]?.toUpperCase();
+      let encoder: string | null = null;
       let width = 0;
       let height = 0;
       let fps = 0;
@@ -895,6 +896,24 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
       let loss: string | null = null;
 
       if (track instanceof LocalVideoTrack) {
+        // Na própria tela o mimeType da publicação vem vazio: lê o codec
+        // negociado direto do WebRTC, e se o encoder é da placa de vídeo.
+        try {
+          const report = await track.sender?.getStats();
+          let best: { w: number; codecId?: string; hw?: boolean } | null = null;
+          report?.forEach((r) => {
+            if (r.type !== "outbound-rtp" || r.kind !== "video") return;
+            const w = r.frameWidth ?? 0;
+            if (!best || w > best.w) best = { w, codecId: r.codecId, hw: r.powerEfficientEncoder };
+          });
+          const top = best as { w: number; codecId?: string; hw?: boolean } | null;
+          const mime = top?.codecId ? report?.get(top.codecId)?.mimeType : undefined;
+          if (typeof mime === "string") codec = mime.split("/")[1]?.toUpperCase();
+          if (top?.hw === true) encoder = "placa de vídeo";
+          else if (top?.hw === false) encoder = "processador";
+        } catch {
+          // sem stats: fica sem codec
+        }
         const layers = await track.getSenderStats();
         const top = layers.reduce<(typeof layers)[number] | null>(
           (best, l) => (!best || (l.frameWidth ?? 0) > (best.frameWidth ?? 0) ? l : best),
@@ -937,7 +956,7 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
         width && height ? `${width}×${height}` : null,
         `${fps} fps`,
         `${mbps} Mbps`,
-        codec ?? null,
+        codec ? (encoder ? `${codec} (${encoder})` : codec) : null,
         loss,
       ].filter(Boolean);
       setText(parts.join(" · "));
