@@ -91,6 +91,15 @@ do app** -- o resto é secundário.
     navegador).
     O menu é sempre um portal `fixed` posicionado no `useLayoutEffect`: abre
     pra cima quando não cabe embaixo e nunca sai pelas bordas.
+  - **Menção com @** (`lib/mentions.ts`): digitar @ abre a lista de quem
+    está online (+ @todos). Ao enviar, `findMentions` vê quais "@Nome" de
+    gente online estão no texto e manda `mentions:[{id,name}]` /
+    `mentionAll`. Quem foi marcado vê a mensagem com faixa amarela, ouve o
+    som `mention` e, se a janela não estiver em foco, recebe notificação do
+    sistema (no desktop precisa do `app.setAppUserModelId`). A permissão de
+    notificação é pedida no primeiro foco na caixa de texto.
+  - **Imagem no chat**: botão direito abre Copiar (vira PNG pra
+    área de transferência), Salvar e Abrir. O Electron não tem menu nativo.
   - **Rolagem**: a lista fica "grudada no fim" (`stickRef`, ligado quando
     está a menos de 60 px do fim). Mensagem nova ou anexo que carregou
     depois (ResizeObserver no conteúdo) rolam até o fim; mensagem sua sempre
@@ -310,6 +319,15 @@ do app** -- o resto é secundário.
   `desktop/package.json` antes.
 
 ## App desktop (Electron, Windows)
+
+- **Jogando agora**: o helper `--foreground` agora manda também `title`
+  (título da janela) e `desc` (FileDescription do exe). Com o "Jogando agora"
+  ligado (Configurações > Jogo e overlay, padrão ligado), o main.js roda o
+  vigia sempre; janela em tela cheia/sem borda que não está em `NOT_GAMES`
+  vira o jogo atual (nome = título, ou descrição, ou exe) e continua até o
+  processo fechar (checa a cada 5 s). O site recebe por `activity.onGame` e
+  publica o atributo `game` no lobby (`ActivitySync`). Aparece na lista de
+  membros, no ícone de controle na lista da call e no seu painel.
 
 Pasta `desktop/` — repositório separado em termos de dependências
 (`desktop/package.json` próprio, `npm install` ali dentro, não na raiz),

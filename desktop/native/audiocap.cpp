@@ -327,7 +327,10 @@ static int capture(bool include, DWORD pid) {
 }
 
 // --foreground: a cada 500 ms olha qual janela está em primeiro plano e
-// imprime uma linha JSON quando muda: {"pid":123,"exe":"jogo.exe","full":true}.
+// imprime uma linha JSON quando muda:
+// {"pid":123,"exe":"jogo.exe","full":true,"title":"Jogo","desc":"Jogo"}.
+// title = título da janela; desc = FileDescription do exe (o "Jogando agora"
+// usa um dos dois como nome do jogo).
 // "full" = a janela cobre o monitor inteiro (tela cheia ou sem borda). O
 // MacaCall usa isso pra mostrar o overlay só com jogo na frente. Sai
 // quando o stdin fecha (o MacaCall fechou).
@@ -345,11 +348,14 @@ static int watchForeground() {
   CreateThread(nullptr, 0, stdinWatch, nullptr, 0, nullptr);
   std::string last;
   HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+  DWORD descPid = 0;
+  std::wstring desc;
   for (;;) {
     HWND hwnd = GetForegroundWindow();
     DWORD pid = 0;
     bool full = false;
     std::wstring exe;
+    std::wstring title;
     if (hwnd) {
       GetWindowThreadProcessId(hwnd, &pid);
       RECT wr{};
@@ -367,9 +373,18 @@ static int watchForeground() {
       std::wstring path = processPath(pid);
       size_t slash = path.find_last_of(L"\\/");
       exe = slash == std::wstring::npos ? path : path.substr(slash + 1);
+      wchar_t t[128] = {0};
+      GetWindowTextW(hwnd, t, 127);
+      title = t;
+      // Nome do exe só muda quando muda o processo: lê uma vez por pid.
+      if (pid != descPid) {
+        descPid = pid;
+        desc = path.empty() ? std::wstring() : friendlyName(path);
+      }
     }
     std::string line = "{\"pid\":" + std::to_string(pid) + ",\"exe\":\"" + jsonEscape(toUtf8(exe)) +
-                       "\",\"full\":" + (full ? "true" : "false") + "}\n";
+                       "\",\"full\":" + (full ? "true" : "false") + ",\"title\":\"" +
+                       jsonEscape(toUtf8(title)) + "\",\"desc\":\"" + jsonEscape(toUtf8(desc)) + "\"}\n";
     if (line != last) {
       last = line;
       writeAll(out, line.data(), (DWORD)line.size());

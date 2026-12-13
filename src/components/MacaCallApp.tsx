@@ -24,6 +24,7 @@ import {
   Trash2,
   X,
   FileText,
+  Gamepad2,
 } from "lucide-react";
 import { CallProvider, useCall } from "@/components/CallProvider";
 import {
@@ -40,11 +41,18 @@ import { ShortcutHandler } from "@/components/ShortcutHandler";
 import { MuteSounds } from "@/components/MuteSounds";
 import { useMemberVolumeMenu } from "@/components/MemberVolumeMenu";
 import { ChatAttachment } from "@/components/ChatAttachment";
+import { ActivitySync } from "@/components/ActivitySync";
 import { ATTACHMENT_MAX_BYTES, formatSize } from "@/lib/attachments";
 import { Modal } from "@/components/Modal";
 import { PingIndicator, SignalBars } from "@/components/PingIndicator";
 import { avatarUrl } from "@/lib/avatar";
 import { useIsSpeakingId } from "@/lib/speaking";
+import {
+  MENTION_ALL,
+  askNotificationPermissionOnce,
+  mentionRegex,
+  mentionsMe,
+} from "@/lib/mentions";
 import { loadDisplayName, saveDisplayName } from "@/lib/identity";
 import {
   NAME_MAX,
@@ -159,6 +167,7 @@ function AppShell() {
   return (
     <div className="fixed inset-0 flex overflow-hidden bg-background">
       <PresenceSync />
+      <ActivitySync />
       <ShortcutHandler />
       <MuteSounds />
       {connected && <SharePresenceSync />}
@@ -389,6 +398,11 @@ function VoiceMemberItem({ member: m }: { member: Member }) {
       <Avatar identity={m.identity} size={20} ring />
       <span className="truncate">{m.name}</span>
       <span className="ml-auto flex shrink-0 items-center gap-1">
+        {m.game && (
+          <span title={`Jogando ${m.game}`}>
+            <Gamepad2 className="h-3.5 w-3.5" />
+          </span>
+        )}
         {m.sharing && (
           <span className="rounded bg-danger px-1 text-[9px] font-black uppercase text-white">
             Ao vivo
@@ -468,7 +482,9 @@ function UserPanel() {
     rename,
     connected: lobbyConnected,
     error: lobbyError,
+    members,
   } = useLobby();
+  const myGame = members.find((m) => m.isLocal)?.game ?? null;
   const { micEnabled, deafened, toggleMic, toggleDeafen } = useCall();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -497,7 +513,9 @@ function UserPanel() {
               className={`truncate ${lobbyError && !lobbyConnected ? "text-danger" : ""}`}
             >
               {lobbyConnected
-                ? "Online"
+                ? myGame
+                  ? `Jogando ${myGame}`
+                  : "Online"
                 : lobbyError
                   ? `Sem conexão: ${lobbyError}`
                   : "Conectando..."}
@@ -666,6 +684,11 @@ function MemberRow({ member: m }: { member: Member }) {
           {m.name}
           {m.isLocal && <span className="text-muted"> (você)</span>}
         </p>
+        {m.game && (
+          <p className="truncate text-[11px] text-muted" title={`Jogando ${m.game}`}>
+            Jogando <span className="font-semibold text-foreground/90">{m.game}</span>
+          </p>
+        )}
         {m.voice && (
           <p className="flex items-center gap-1 truncate text-[11px] text-muted">
             {m.sharing ? (
@@ -729,7 +752,32 @@ function VoiceChannelView({ slug, name }: { slug: string; name: string }) {
 
 const URL_RE = /(https?:\/\/[^\s<]+)/g;
 
-function MessageText({ text, editedAt }: { text: string; editedAt?: number }) {
+function withMentions(text: string, re: RegExp | null | undefined, key: number) {
+  if (!re) return text;
+  const bits = text.split(re);
+  return bits.map((b, j) =>
+    j % 2 === 1 ? (
+      <span
+        key={`${key}-${j}`}
+        className="rounded bg-primary/25 px-0.5 font-medium text-[#c9cdfb]"
+      >
+        {b}
+      </span>
+    ) : (
+      b
+    ),
+  );
+}
+
+function MessageText({
+  text,
+  editedAt,
+  mentionRe,
+}: {
+  text: string;
+  editedAt?: number;
+  mentionRe?: RegExp | null;
+}) {
   const parts = text.split(URL_RE);
   return (
     <p className="whitespace-pre-wrap break-words text-[15px] text-foreground">
@@ -745,7 +793,7 @@ function MessageText({ text, editedAt }: { text: string; editedAt?: number }) {
             {part}
           </a>
         ) : (
-          part
+          withMentions(part, mentionRe, i)
         ),
       )}
       {editedAt && (
@@ -775,7 +823,8 @@ type PendingFile = { key: string; file: File; url: string | null };
 const MAX_PENDING = 10;
 
 function TextChannel({ slug, name }: { slug: string; name: string }) {
-  const { messages, send, editMessage, deleteMessage, connected, localIdentity } = useLobby();
+  const { messages, send, editMessage, deleteMessage, connected, localIdentity, members } =
+    useLobby();
   const all = messages[slug];
   const list = useMemo(() => (all ?? []).filter((m) => !m.deleted), [all]);
   const byId = useMemo(() => new Map((all ?? []).map((m) => [m.id, m])), [all]);
@@ -787,6 +836,24 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
   const [highlight, setHighlight] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+  // Autocompletar do @: onde começa o "@" e o que foi digitado depois.
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const mentionOptions = useMemo(() => {
+    if (!mention) return [];
+    const q = mention.query.toLowerCase();
+    const people = members
+      .filter((m) => !m.isLocal)
+      .map((m) => ({ id: m.identity, name: m.name, all: false }));
+    const all = [...people, { id: MENTION_ALL, name: MENTION_ALL, all: true }];
+    return all
+      .filter((o) => o.name.toLowerCase().includes(q))
+      .sort(
+        (a, b) =>
+          Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)),
+      )
+      .slice(0, 8);
+  }, [mention, members]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   // "Grudado no fim": rola sozinho quando chega coisa nova (como no Discord).
@@ -875,6 +942,37 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
     );
     setDraft("");
     setReplyTo(null);
+    setMention(null);
+  }
+
+  function updateMention(el: HTMLTextAreaElement) {
+    const pos = el.selectionStart ?? el.value.length;
+    const match = /(?:^|\s)@([^\s@]{0,32})$/.exec(el.value.slice(0, pos));
+    if (!match) {
+      setMention(null);
+      return;
+    }
+    const next = { start: pos - match[1].length - 1, query: match[1] };
+    setMention((prev) => {
+      if (prev && prev.start === next.start && prev.query === next.query) return prev;
+      setMentionIdx(0);
+      return next;
+    });
+  }
+
+  function pickMention(name: string) {
+    const el = inputRef.current;
+    if (!el || !mention) return;
+    const caret = el.selectionStart ?? draft.length;
+    const insert = `@${name} `;
+    const next = draft.slice(0, mention.start) + insert + draft.slice(caret);
+    setDraft(next);
+    setMention(null);
+    const at = mention.start + insert.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(at, at);
+    });
   }
 
   function startReply(m: ChatMessage) {
@@ -956,6 +1054,7 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
               original={m.replyTo ? byId.get(m.replyTo.id) : undefined}
               editing={editingId === m.id}
               highlighted={highlight === m.id}
+              mentioned={mentionsMe(m, localIdentity)}
               onReply={() => startReply(m)}
               onEdit={() => {
                 setEditingId(m.id);
@@ -976,8 +1075,41 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
           e.preventDefault();
           submit();
         }}
-        className="shrink-0 px-4 pb-5"
+        className="relative shrink-0 px-4 pb-5"
       >
+        {mention && mentionOptions.length > 0 && (
+          <div className="absolute bottom-full left-4 right-4 z-30 mb-1 rounded-lg border border-border bg-card-3 p-1.5 shadow-xl">
+            <p className="px-2 pb-1 pt-0.5 text-[11px] font-bold uppercase tracking-wide text-muted">
+              Marcar alguém
+            </p>
+            {mentionOptions.map((o, i) => (
+              <button
+                key={o.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pickMention(o.name);
+                }}
+                onMouseEnter={() => setMentionIdx(i)}
+                className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
+                  i === mentionIdx ? "bg-card-2 text-accent" : "text-foreground"
+                }`}
+              >
+                {o.all ? (
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">
+                    @
+                  </span>
+                ) : (
+                  <Avatar identity={o.id} size={24} />
+                )}
+                <span className="truncate font-medium">{o.all ? "@todos" : o.name}</span>
+                {o.all && (
+                  <span className="ml-auto text-xs text-muted">avisa todo mundo online</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
         {fileError && <p className="mb-1.5 text-xs text-danger">{fileError}</p>}
         <div className="rounded-lg bg-card-2">
           {replyTo && (
@@ -1055,8 +1187,37 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
                 }
               }}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onFocus={askNotificationPermissionOnce}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                updateMention(e.target);
+              }}
+              onClick={(e) => updateMention(e.currentTarget)}
+              onKeyUp={(e) => {
+                if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
+                  updateMention(e.currentTarget);
+                }
+              }}
+              onBlur={() => setTimeout(() => setMention(null), 150)}
               onKeyDown={(e) => {
+                if (mention && mentionOptions.length > 0) {
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    const d = e.key === "ArrowDown" ? 1 : -1;
+                    setMentionIdx((i) => (i + d + mentionOptions.length) % mentionOptions.length);
+                    return;
+                  }
+                  if (e.key === "Enter" || e.key === "Tab") {
+                    e.preventDefault();
+                    pickMention(mentionOptions[Math.min(mentionIdx, mentionOptions.length - 1)].name);
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setMention(null);
+                    return;
+                  }
+                }
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   submit();
@@ -1147,6 +1308,7 @@ function MessageRow({
   original,
   editing,
   highlighted,
+  mentioned,
   onReply,
   onEdit,
   onDelete,
@@ -1160,6 +1322,7 @@ function MessageRow({
   original?: ChatMessage;
   editing: boolean;
   highlighted: boolean;
+  mentioned: boolean;
   onReply: () => void;
   onEdit: () => void;
   onDelete: (skipConfirm: boolean) => void;
@@ -1184,7 +1347,13 @@ function MessageRow({
         setMenuOpen(true);
       }}
       className={`group relative -mx-4 px-4 py-0.5 transition-colors ${
-        highlighted ? "bg-primary/15" : editing || menuOpen ? "bg-card-3/30" : "hover:bg-card-3/20"
+        highlighted
+          ? "bg-primary/15"
+          : mentioned
+            ? "border-l-2 border-[#f0b232] bg-[#f0b232]/10 hover:bg-[#f0b232]/15"
+            : editing || menuOpen
+              ? "bg-card-3/30"
+              : "hover:bg-card-3/20"
       } ${grouped ? "" : "mt-4"}`}
     >
       {msg.replyTo && <ReplyPreview reply={msg.replyTo} original={original} onJump={onJump} />}
@@ -1206,7 +1375,9 @@ function MessageRow({
           {editing ? (
             <EditBox initial={msg.text} onSave={onSaveEdit} onCancel={onCancelEdit} />
           ) : (
-            msg.text && <MessageText text={msg.text} editedAt={msg.editedAt} />
+            msg.text && (
+              <MessageText text={msg.text} editedAt={msg.editedAt} mentionRe={mentionRegex(msg)} />
+            )
           )}
           {msg.file && <ChatAttachment file={msg.file} />}
         </div>

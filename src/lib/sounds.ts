@@ -3,7 +3,7 @@
  * mesmo com Web Audio -- sem arquivo de áudio. Ajudam a saber, no meio do
  * jogo, se o atalho funcionou. Liga/desliga em Configurações > Voz e vídeo.
  */
-export type SoundKind = "join" | "leave" | "mute" | "unmute" | "deafen" | "undeafen";
+export type SoundKind = "join" | "leave" | "mute" | "unmute" | "deafen" | "undeafen" | "mention";
 
 const KEY = "macacall-sounds";
 
@@ -35,6 +35,10 @@ const NOTES: Record<SoundKind, [number, number, number, number][]> = {
   undeafen: [
     [300, 440, 0, 0.09],
     [400, 600, 0.1, 0.12],
+  ],
+  mention: [
+    [988, 988, 0, 0.08],
+    [1319, 1319, 0.08, 0.18],
   ],
 };
 

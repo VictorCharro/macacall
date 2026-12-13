@@ -12,6 +12,17 @@ contextBridge.exposeInMainWorld("macacallUpdater", {
 // main.js). O site (src/lib/desktopAudio.ts) usa isso quando existe; no
 // navegador normal window.macacallDesktop nem existe.
 contextBridge.exposeInMainWorld("macacallDesktop", {
+  // "Jogando agora" (ver main.js): liga/desliga e avisa o jogo atual.
+  activity: {
+    setEnabled: (on) => ipcRenderer.send("activity-enable", Boolean(on)),
+    onGame: (callback) => {
+      const listener = (_event, name) => callback(name);
+      ipcRenderer.on("activity-game", listener);
+      return () => ipcRenderer.removeListener("activity-game", listener);
+    },
+  },
+  // Traz a janela pra frente (clique na notificação de menção).
+  focusWindow: () => ipcRenderer.send("focus-main-window"),
   // Overlay por cima do jogo (ver "Overlay" em main.js).
   overlay: {
     update: (state) => ipcRenderer.send("overlay-update", state),

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { saveShowGame, useShowGame } from "@/lib/activity";
 import {
   OVERLAY_CORNERS,
   loadOverlaySettings,
@@ -17,8 +18,35 @@ export function OverlayTab() {
     saveOverlaySettings(next);
   }
 
+  const showGame = useShowGame();
+
   return (
     <div className="flex flex-col gap-4">
+      <div>
+        <button
+          type="button"
+          onClick={() => saveShowGame(!showGame)}
+          className="flex w-full items-center justify-between rounded-lg border border-border bg-background px-3 py-2.5 text-left text-sm text-foreground transition hover:border-secondary/60"
+        >
+          Mostrar o jogo que estou jogando
+          <span
+            className={`relative h-5 w-9 shrink-0 rounded-full transition ${
+              showGame ? "bg-secondary" : "bg-card-3"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${
+                showGame ? "left-[18px]" : "left-0.5"
+              }`}
+            />
+          </span>
+        </button>
+        <p className="mt-1.5 text-xs text-muted">
+          Aparece &quot;Jogando ...&quot; embaixo do seu nome pra todo mundo, quando um jogo em tela
+          cheia ou sem borda fica na frente.
+        </p>
+      </div>
+
       <p className="text-sm text-muted">
         Mostra quem está na call no cantinho da tela, por cima do jogo, com o anel verde em quem
         está falando. Aparece quando você está numa call e sai da janela do MacaCall. O clique

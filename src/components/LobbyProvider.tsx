@@ -26,6 +26,8 @@ import {
   type ChatFile,
 } from "@/lib/attachments";
 import { getIdentity, loadDisplayName } from "@/lib/identity";
+import { cleanGame } from "@/lib/activity";
+import { findMentions, mentionsMe, notifyMention, type Mention } from "@/lib/mentions";
 
 /**
  * O "servidor" inteiro sem banco de dados: todo mundo com o site aberto fica
@@ -57,6 +59,10 @@ export type ChatMessage = {
   editedAt?: number;
   /** Apagada: fica como "lápide" pra o histórico dos outros não ressuscitar. */
   deleted?: boolean;
+  /** Quem foi marcado com @ (ver lib/mentions.ts). */
+  mentions?: Mention[];
+  /** Marcou @todos. */
+  mentionAll?: boolean;
 };
 
 export type ChatReply = { id: string; name: string; from: string; text: string };
@@ -76,6 +82,8 @@ export type Member = {
   avatar: string;
   /** Ping (ms) da pessoa na call, se ela estiver numa. */
   ping: number | null;
+  /** Jogo que a pessoa está jogando (app desktop), se mostrar. */
+  game: string | null;
 };
 
 export type Presence = {
@@ -85,6 +93,7 @@ export type Presence = {
   deaf: string;
   av: string;
   ping: string;
+  game: string;
 };
 
 type LobbyValue = {
@@ -150,7 +159,19 @@ function isChatMessage(m: unknown): m is ChatMessage {
     (x.file === undefined || isChatFile(x.file)) &&
     (x.replyTo === undefined || isChatReply(x.replyTo)) &&
     (x.editedAt === undefined || typeof x.editedAt === "number") &&
-    (x.deleted === undefined || typeof x.deleted === "boolean")
+    (x.deleted === undefined || typeof x.deleted === "boolean") &&
+    (x.mentionAll === undefined || typeof x.mentionAll === "boolean") &&
+    (x.mentions === undefined ||
+      (Array.isArray(x.mentions) &&
+        x.mentions.length <= 50 &&
+        x.mentions.every(
+          (m) =>
+            m &&
+            typeof m === "object" &&
+            typeof (m as Mention).id === "string" &&
+            typeof (m as Mention).name === "string" &&
+            (m as Mention).name.length <= 40,
+        )))
   );
 }
 
@@ -265,6 +286,7 @@ function toMember(p: Participant): Member {
     deafened: a.deaf === "1",
     avatar: p.isLocal ? sessionAvatarSeed : a.av || p.identity,
     ping: a.ping && Number.isFinite(Number(a.ping)) ? Number(a.ping) : null,
+    game: cleanGame(a.game),
   };
 }
 
@@ -278,6 +300,7 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
   const [activeChannel, setActiveChannelState] = useState("geral");
   const [localIdentity] = useState(() => getIdentity());
   const activeChannelRef = useRef(activeChannel);
+  const setActiveChannelRef = useRef<(slug: string) => void>(() => {});
   const presenceRef = useRef<Partial<Presence>>({ av: sessionAvatarSeed });
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
@@ -329,6 +352,9 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
             setTimeout(() => markAttachmentFailed(fileId), 120_000);
           }
           receive([msg], true);
+          if (mentionsMe(msg, localIdentity)) {
+            notifyMention(msg, () => setActiveChannelRef.current(msg.channel));
+          }
         }
       } catch {
         // mensagem quebrada: ignora
@@ -473,6 +499,9 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
     setActiveChannelState(slug);
     setUnread((prev) => (prev[slug] ? { ...prev, [slug]: 0 } : prev));
   }, []);
+  useEffect(() => {
+    setActiveChannelRef.current = setActiveChannel;
+  }, [setActiveChannel]);
 
   const streamFile = useCallback(
     async (file: File, id: string, name: string, mime: string) => {
@@ -510,10 +539,19 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       const name = room.localParticipant.name || loadDisplayName() || "Macaco";
       const now = Date.now();
       const base = { channel, from: localIdentity, name };
+      const people = [...room.remoteParticipants.values()].map((p) => ({
+        identity: p.identity,
+        name: p.name || "",
+      }));
+      const found = text ? findMentions(text, people) : { mentions: [], mentionAll: false };
+      const mentionFields = {
+        ...(found.mentions.length > 0 ? { mentions: found.mentions } : {}),
+        ...(found.mentionAll ? { mentionAll: true } : {}),
+      };
       // Texto vai junto com o 1º anexo; os outros anexos vão em seguida.
       const out: { msg: ChatMessage; file?: File }[] =
         files.length === 0
-          ? [{ msg: { ...base, id: crypto.randomUUID(), text, ts: now, replyTo } }]
+          ? [{ msg: { ...base, id: crypto.randomUUID(), text, ts: now, replyTo, ...mentionFields } }]
           : files.map((file, i) => ({
               file,
               msg: {
@@ -522,6 +560,7 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
                 text: i === 0 ? text : "",
                 ts: now + i,
                 replyTo: i === 0 ? replyTo : undefined,
+                ...(i === 0 ? mentionFields : {}),
                 file: {
                   id: crypto.randomUUID(),
                   name: (file.name || "print.png").slice(0, 200),

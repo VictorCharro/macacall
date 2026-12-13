@@ -40,6 +40,8 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
+    // Sem isso as notificações do Windows (menção no chat) não aparecem.
+    if (process.platform === "win32") app.setAppUserModelId("com.macacall.desktop");
     createWindow();
     createTray();
 
@@ -745,6 +747,7 @@ function startForegroundWatch() {
         } catch {
           continue;
         }
+        detectGame();
         refreshOverlay();
       }
     });
@@ -775,11 +778,75 @@ function gameInFront() {
   return !NOT_GAMES.has(String(fgInfo.exe || "").toLowerCase());
 }
 
+// "Jogando agora": jogo = janela em tela cheia/sem borda que não está na
+// lista de não-jogos (a mesma regra do overlay). Depois de visto, continua
+// "jogando" enquanto o processo existir, mesmo dando Alt+Tab.
+let activityEnabled = false;
+let currentGame = null; // { pid, name }
+let gameAliveTimer = null;
+
+function cleanGameName(info) {
+  const tidy = (v) => String(v || "").replace(/\s+/g, " ").trim();
+  const exe = String(info.exe || "").replace(/\.exe$/i, "");
+  const title = tidy(info.title);
+  const desc = tidy(info.desc);
+  // Título da janela costuma ser o nome do jogo; descrição do exe é o plano B
+  // (javaw etc. têm descrição genérica, por isso o título vem antes).
+  let name = title && title.length <= 48 ? title : desc || title || exe;
+  name = name.replace(/\s*\((tm|TM)\)/g, "").replace(/[™®]/g, "").trim();
+  return name.slice(0, 40);
+}
+
+function sendGame() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("activity-game", currentGame ? currentGame.name : null);
+  }
+}
+
+function setGame(game) {
+  const same =
+    (game === null && currentGame === null) ||
+    (game && currentGame && game.pid === currentGame.pid && game.name === currentGame.name);
+  if (same) return;
+  currentGame = game;
+  if (gameAliveTimer) clearInterval(gameAliveTimer);
+  gameAliveTimer = null;
+  if (game) {
+    gameAliveTimer = setInterval(() => {
+      try {
+        process.kill(game.pid, 0);
+      } catch {
+        setGame(null);
+      }
+    }, 5000);
+  }
+  sendGame();
+}
+
+function detectGame() {
+  if (!activityEnabled || !fgInfo) return;
+  if (!fgInfo.full || !fgInfo.pid || fgInfo.pid === process.pid) return;
+  if (NOT_GAMES.has(String(fgInfo.exe || "").toLowerCase())) return;
+  // Mesmo jogo: só atualiza o nome se ainda não tinha.
+  if (currentGame && currentGame.pid === fgInfo.pid) return;
+  setGame({ pid: fgInfo.pid, name: cleanGameName(fgInfo) });
+}
+
+ipcMain.on("activity-enable", (event, on) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  activityEnabled = Boolean(on);
+  if (!activityEnabled) setGame(null);
+  refreshOverlay();
+  detectGame();
+  sendGame();
+});
+
 function refreshOverlay() {
   const wanted =
     overlayState && overlayState.enabled && overlayState.people.length > 0 && mainWindow && !mainWindow.isDestroyed();
-  // O vigia da janela em primeiro plano só roda em call com overlay ligado.
-  if (wanted) startForegroundWatch();
+  // O vigia da janela em primeiro plano roda em call com overlay ligado ou
+  // com o "Jogando agora" ligado (é um processo leve que olha 2x por segundo).
+  if (wanted || activityEnabled) startForegroundWatch();
   else stopForegroundWatch();
   const show = wanted && gameInFront();
 
@@ -806,6 +873,13 @@ function refreshOverlay() {
 }
 
 const OVERLAY_CORNERS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
+
+ipcMain.on("focus-main-window", (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
 
 ipcMain.on("overlay-update", (event, state) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return;

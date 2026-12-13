@@ -268,7 +268,7 @@ type SettingsTab = "voice" | "shortcuts" | "overlay";
 const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "voice", label: "Voz e vídeo", icon: SlidersHorizontal },
   { id: "shortcuts", label: "Atalhos", icon: Keyboard },
-  { id: "overlay", label: "Overlay", icon: Layers },
+  { id: "overlay", label: "Jogo e overlay", icon: Layers },
 ];
 
 /**
