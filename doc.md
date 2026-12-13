@@ -164,6 +164,12 @@ do app** -- o resto é secundário.
   - **Volume até 200%**: a sala usa `webAudioMix: true` (`callQuality.ts`),
     então o volume vira um GainNode; `<StartAudio>` aparece se o navegador
     bloquear o som. `MAX_VOLUME = 2` em `volumes.ts`.
+  - **H264 pela placa de vídeo (desktop)**: `main.js` liga a feature
+    `MediaFoundationH264CbpEncoding` do Chromium (o WebRTC usa H264
+    constrained baseline e o encoder Media Foundation só aceita esse perfil
+    com ela). Em 13/12 a tela do Macaco saía "H264 (processador)" a 720p.
+    O painel de detalhes da própria tela mostra codec, se é placa de vídeo
+    ou processador (`powerEfficientEncoder`) e o `encoderImplementation`.
   - **Buffer na transmissão**: `SmoothScreenShare` põe `jitterBufferTarget`
     = 200 ms nos receivers de tela e áudio da tela (voz fica sem atraso).
   - Tela cheia: cursor, nome e controles somem depois de 2s parado.

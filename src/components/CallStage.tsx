@@ -880,6 +880,7 @@ const LIMIT_REASON: Record<string, string> = {
 function StreamStats({ trackRef }: { trackRef: TrackReference }) {
   const [text, setText] = useState("Medindo...");
   const [limit, setLimit] = useState<string | null>(null);
+  const [implText, setImplText] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -889,6 +890,7 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
       const track = trackRef.publication?.track;
       let codec = trackRef.publication?.mimeType?.split("/")[1]?.toUpperCase();
       let encoder: string | null = null;
+      let impl: string | null = null;
       let width = 0;
       let height = 0;
       let fps = 0;
@@ -900,13 +902,15 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
         // negociado direto do WebRTC, e se o encoder é da placa de vídeo.
         try {
           const report = await track.sender?.getStats();
-          let best: { w: number; codecId?: string; hw?: boolean } | null = null;
+          let best: { w: number; codecId?: string; hw?: boolean; impl?: string } | null = null;
           report?.forEach((r) => {
             if (r.type !== "outbound-rtp" || r.kind !== "video") return;
             const w = r.frameWidth ?? 0;
-            if (!best || w > best.w) best = { w, codecId: r.codecId, hw: r.powerEfficientEncoder };
+            if (!best || w > best.w)
+              best = { w, codecId: r.codecId, hw: r.powerEfficientEncoder, impl: r.encoderImplementation };
           });
-          const top = best as { w: number; codecId?: string; hw?: boolean } | null;
+          const top = best as { w: number; codecId?: string; hw?: boolean; impl?: string } | null;
+          impl = top?.impl ?? null;
           const mime = top?.codecId ? report?.get(top.codecId)?.mimeType : undefined;
           if (typeof mime === "string") codec = mime.split("/")[1]?.toUpperCase();
           if (top?.hw === true) encoder = "placa de vídeo";
@@ -961,6 +965,7 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
       ].filter(Boolean);
       setText(parts.join(" · "));
       setLimit(reason);
+      setImplText(impl);
     }
 
     void sample();
@@ -975,6 +980,7 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
     <div className="pointer-events-none absolute left-3 top-3 z-20 rounded-lg border border-white/10 bg-black/70 px-2.5 py-1.5 font-mono text-[11px] text-white backdrop-blur">
       <div>{text}</div>
       {limit && <div className="text-primary">{limit}</div>}
+      {implText && <div className="text-white/60">codificador: {implText}</div>}
     </div>
   );
 }
