@@ -53,7 +53,10 @@ if (!gotSingleInstanceLock) {
         callback(
           permission === "notifications" ||
             permission === "media" ||
-            permission === "display-capture",
+            permission === "display-capture" ||
+            // Botão de tela cheia da transmissão (requestFullscreen) -- sem
+            // isso o Electron negava e o botão não fazia nada.
+            permission === "fullscreen",
         );
       },
     );
@@ -68,7 +71,8 @@ if (!gotSingleInstanceLock) {
       (_webContents, permission) =>
         permission === "notifications" ||
         permission === "media" ||
-        permission === "display-capture",
+        permission === "display-capture" ||
+        permission === "fullscreen",
     );
 
     // A regular Chrome browser shows its own screen/window picker for

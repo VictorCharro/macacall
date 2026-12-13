@@ -193,6 +193,12 @@ export function CallInterface({
         participant={spotlightItem.trackRef ? undefined : spotlightItem.participant}
         size="focus"
         allowFullscreen
+        // Igual ao Discord: clicar no destaque volta pra grade.
+        onFocus={() => {
+          setFocusedKey(null);
+          setForceGrid(true);
+        }}
+        focusHint="Clique pra voltar à grade"
       />
       {otherItems.length > 0 && (
         <div className="flex shrink-0 gap-3 overflow-x-auto py-1">
@@ -203,6 +209,7 @@ export function CallInterface({
               participant={i.trackRef ? undefined : i.participant}
               size="thumb"
               onFocus={() => setFocusedKey(i.key)}
+              focusHint="Clique pra destacar"
             />
           ))}
         </div>
@@ -216,10 +223,12 @@ export function CallInterface({
           trackRef={i.trackRef}
           participant={i.trackRef ? undefined : i.participant}
           size="grid"
+          allowFullscreen={Boolean(i.trackRef)}
           onFocus={() => {
             setForceGrid(false);
             setFocusedKey(i.key);
           }}
+          focusHint="Clique pra destacar"
         />
       ))}
     </div>
@@ -482,6 +491,7 @@ function Tile({
   size,
   onFocus,
   allowFullscreen,
+  focusHint,
 }: {
   trackRef?: TrackReference;
   participant?: Participant;
@@ -489,6 +499,8 @@ function Tile({
   /** Present when clicking this tile should send it to the spotlight. */
   onFocus?: () => void;
   allowFullscreen?: boolean;
+  /** Tooltip do clique no tile. */
+  focusHint?: string;
 }) {
   const participant = trackRef?.participant ?? standaloneParticipant!;
   const isScreenShare = trackRef?.source === Track.Source.ScreenShare;
@@ -524,9 +536,9 @@ function Tile({
   function toggleFullscreen(e: React.MouseEvent) {
     e.stopPropagation();
     if (document.fullscreenElement) {
-      document.exitFullscreen();
+      document.exitFullscreen().catch(() => {});
     } else {
-      containerRef.current?.requestFullscreen();
+      containerRef.current?.requestFullscreen().catch(() => {});
     }
   }
 
@@ -542,7 +554,8 @@ function Tile({
   return (
     <div
       ref={containerRef}
-      onClick={onFocus}
+      onClick={isFullscreen ? undefined : onFocus}
+      title={isFullscreen ? undefined : focusHint}
       onContextMenu={handleContextMenu}
       className={`group relative overflow-hidden rounded-2xl border-2 bg-card-2 shadow-xl transition ${TILE_SIZE[size]} ${
         isSpeaking
@@ -551,14 +564,14 @@ function Tile({
             ? "border-primary/40"
             : "border-border"
       } ${onFocus ? "cursor-pointer hover:border-secondary/60" : ""} ${
-        isFullscreen ? "!aspect-auto !h-screen !w-screen !max-h-none" : ""
+        isFullscreen ? "!aspect-auto !h-screen !w-screen !max-h-none !rounded-none !border-0" : ""
       }`}
     >
       {trackRef ? (
         <VideoTrack
           trackRef={trackRef}
           className={`h-full w-full ${
-            size === "focus" || isScreenShare ? "bg-black object-contain" : "object-cover"
+            size === "focus" || isScreenShare || isFullscreen ? "bg-black object-contain" : "object-cover"
           }`}
         />
       ) : (
