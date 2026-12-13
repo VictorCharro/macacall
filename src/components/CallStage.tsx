@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import { useCall } from "@/components/CallProvider";
 import { useLobby } from "@/components/LobbyProvider";
+import { SignalBars } from "@/components/PingIndicator";
 import { ContextMenuPortal } from "@/components/ContextMenuPortal";
 import { GoLivePanel } from "@/components/GoLivePanel";
 import { applyScreenShareLive, startScreenShare, type ShareSettings } from "@/lib/screenShare";
@@ -515,7 +516,7 @@ function Tile({
   const containerRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const { avatarSeeds } = useLobby();
+  const { avatarSeeds, pings } = useLobby();
   const watched = useIsWatching(participant.identity);
   // Tela de outra pessoa que você ainda não está assistindo: só prévia.
   const preview = isScreenShare && !participant.isLocal && !watched;
@@ -700,6 +701,9 @@ function Tile({
           ) : (
             <Mic className="h-3.5 w-3.5 shrink-0 text-secondary" />
           ))}
+        {!isScreenShare && pings[participant.identity] !== undefined && (
+          <SignalBars ms={pings[participant.identity]} size={12} />
+        )}
       </span>
 
       {trackRef && size !== "thumb" && !preview && (

@@ -32,7 +32,7 @@ import { ShortcutHandler } from "@/components/ShortcutHandler";
 import { MuteSounds } from "@/components/MuteSounds";
 import { useMemberVolumeMenu } from "@/components/MemberVolumeMenu";
 import { Modal } from "@/components/Modal";
-import { PingIndicator } from "@/components/PingIndicator";
+import { PingIndicator, SignalBars } from "@/components/PingIndicator";
 import { avatarUrl } from "@/lib/avatar";
 import { loadDisplayName, saveDisplayName } from "@/lib/identity";
 import {
@@ -368,6 +368,7 @@ function VoiceMemberItem({ member: m }: { member: Member }) {
         )}
         {m.micMuted && <MicOff className="h-3 w-3" />}
         {m.deafened && <HeadphoneOff className="h-3 w-3" />}
+        {m.ping !== null && <SignalBars ms={m.ping} size={12} tooltipSide="left" />}
       </span>
       {menu}
     </li>

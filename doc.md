@@ -190,6 +190,10 @@ do app** -- o resto é secundário.
     "Assistir transmissão"; só então assina vídeo + som da tela. Botão de
     olho cortado no tile pra parar de assistir. Destaque automático só pra
     tela assistida (ou a sua).
+  - **Indicador de conexão de cada um**: `PingPresence` (CallLiveKitSession)
+    manda o seu ping no atributo `ping` da presença do lobby (só quando muda
+    ±25 ms ou de cor); `SignalBars` (PingIndicator.tsx) mostra as barrinhas
+    na lista do canal de voz e no nome dentro da call, com os ms no hover.
   - **Reconexão automática** (`handleDisconnected` em `CallProvider`): se a
     call cai por motivo que não é sair/trocar/duplicado/removido, mantém o
     canal, pega token novo e entra de novo (até 8 tentativas, espera

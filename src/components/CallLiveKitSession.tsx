@@ -23,6 +23,8 @@ import {
 } from "livekit-client";
 import "@livekit/components-styles";
 import { playSound } from "@/lib/sounds";
+import { useLobby } from "@/components/LobbyProvider";
+import { usePingMs } from "@/components/PingIndicator";
 import { isWatching, onWatchingChange } from "@/lib/watching";
 import { noiseFilterEnabled, onNoiseFilterChange } from "@/lib/noiseFilter";
 import { applySavedVolumes, setDeafenedVolumes, setVolumeRoom } from "@/lib/volumes";
@@ -105,6 +107,7 @@ export default function CallLiveKitSession({
       <SmoothScreenShare />
       <JoinLeaveSounds />
       <ScreenWatchManager />
+      <PingPresence />
       <CallRoomRef roomRef={roomRef} />
       <NoiseFilter />
       <CallDeviceSync
@@ -377,5 +380,32 @@ function ScreenWatchManager() {
       room.off(RoomEvent.ParticipantConnected, sync);
     };
   }, [room]);
+  return null;
+}
+
+// Manda o seu ping pros outros (atributo "ping" da presença no lobby), pras
+// barrinhas de conexão na lista do canal e no seu nome dentro da call. Só
+// atualiza quando muda de verdade (±25 ms ou troca de cor), pra não ficar
+// mandando mensagem à toa.
+function pingTier(ms: number) {
+  return ms > 300 ? 2 : ms > 100 ? 1 : 0;
+}
+
+function PingPresence() {
+  const ms = usePingMs();
+  const { setPresence } = useLobby();
+  const lastRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (ms === null) return;
+    const last = lastRef.current;
+    if (last === null || Math.abs(ms - last) >= 25 || pingTier(ms) !== pingTier(last)) {
+      lastRef.current = ms;
+      setPresence({ ping: String(ms) });
+    }
+  }, [ms, setPresence]);
+
+  useEffect(() => () => setPresence({ ping: "" }), [setPresence]);
+
   return null;
 }

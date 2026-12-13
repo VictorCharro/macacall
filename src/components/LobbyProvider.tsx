@@ -54,6 +54,8 @@ export type Member = {
   deafened: boolean;
   /** Semente do macaco desta sessão da pessoa (ou o id, se não mandou). */
   avatar: string;
+  /** Ping (ms) da pessoa na call, se ela estiver numa. */
+  ping: number | null;
 };
 
 export type Presence = {
@@ -62,6 +64,7 @@ export type Presence = {
   mic: string;
   deaf: string;
   av: string;
+  ping: string;
 };
 
 type LobbyValue = {
@@ -78,6 +81,8 @@ type LobbyValue = {
   rename: (name: string) => void;
   /** Semente do avatar de cada pessoa online (identity → semente). */
   avatarSeeds: Record<string, string>;
+  /** Ping (ms) de quem está em call (identity → ms). */
+  pings: Record<string, number>;
 };
 
 const LobbyContext = createContext<LobbyValue | null>(null);
@@ -147,6 +152,7 @@ function toMember(p: Participant): Member {
     micMuted: a.mic === "0",
     deafened: a.deaf === "1",
     avatar: p.isLocal ? sessionAvatarSeed : a.av || p.identity,
+    ping: a.ping && Number.isFinite(Number(a.ping)) ? Number(a.ping) : null,
   };
 }
 
@@ -379,6 +385,12 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
     return seeds;
   }, [members, localIdentity]);
 
+  const pings = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const m of members) if (m.voice && m.ping !== null) map[m.identity] = m.ping;
+    return map;
+  }, [members]);
+
   const value = useMemo<LobbyValue>(
     () => ({
       connected,
@@ -393,9 +405,11 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       setPresence,
       rename,
       avatarSeeds,
+      pings,
     }),
     [
       avatarSeeds,
+      pings,
       connected,
       error,
       localIdentity,
