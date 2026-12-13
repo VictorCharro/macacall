@@ -258,6 +258,7 @@ export function CallInterface({
           size="grid"
           {...tileMenu}
           style={tileSize ? { width: tileSize.width, height: tileSize.height } : undefined}
+          compact={Boolean(tileSize && tileSize.height < 190)}
           allowFullscreen={Boolean(i.trackRef)}
           onFocus={() => {
             setForceGrid(false);
@@ -500,6 +501,7 @@ function Tile({
   allowFullscreen,
   focusHint,
   style,
+  compact = false,
   screensOnly = false,
   onToggleScreensOnly,
 }: {
@@ -512,6 +514,8 @@ function Tile({
   /** Tooltip do clique no tile. */
   focusHint?: string;
   style?: React.CSSProperties;
+  /** Quadro pequeno (grade cheia): avatar e etiqueta menores. */
+  compact?: boolean;
   screensOnly?: boolean;
   onToggleScreensOnly?: () => void;
 }) {
@@ -521,6 +525,7 @@ function Tile({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
   const { avatarSeeds, pings } = useLobby();
+  const small = (size === "thumb" || compact) && !isFullscreen;
   const watched = useIsWatching(participant.identity);
   // Tela de outra pessoa que você ainda não está assistindo: só prévia.
   const preview = isScreenShare && !participant.isLocal && !watched;
@@ -650,16 +655,20 @@ function Tile({
           }`}
         />
       ) : (
-        <div className="flex h-full w-full items-center justify-center bg-card-2 p-4">
+        <div
+          className={`flex h-full w-full items-center justify-center bg-card-2 ${
+            small ? "px-2 pb-7 pt-1.5" : "p-4 pb-12"
+          }`}
+        >
           <div className="relative">
             <Image
               src={avatarUrl(avatarSeeds[participant.identity] ?? participant.identity)}
               alt=""
-              width={size === "thumb" ? 48 : 96}
-              height={size === "thumb" ? 48 : 96}
+              width={small ? 40 : 96}
+              height={small ? 40 : 96}
               unoptimized
-              className={`rounded-full border-4 bg-background object-cover transition-transform duration-200 ${
-                size === "thumb" ? "h-12 w-12" : "h-24 w-24"
+              className={`rounded-full bg-background object-cover transition-transform duration-200 ${
+                small ? "h-10 w-10 border-[3px]" : "h-24 w-24 border-4"
               } ${
                 isSpeaking
                   ? "scale-105 border-secondary shadow-xl shadow-secondary/40"
@@ -674,7 +683,11 @@ function Tile({
       )}
 
       <span
-        className={`absolute bottom-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border border-white/10 bg-black/60 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur transition-opacity duration-300 ${
+        className={`absolute z-20 flex items-center rounded-lg border border-white/10 bg-black/60 font-semibold text-white backdrop-blur transition-opacity duration-300 ${
+          small
+            ? "bottom-1.5 left-1.5 max-w-[calc(100%-0.75rem)] gap-1 px-1.5 py-0.5 text-[11px]"
+            : "bottom-3 left-3 max-w-[calc(100%-1.5rem)] gap-2 px-2.5 py-1 text-xs"
+        } ${
           hideChrome ? "opacity-0" : ""
         }`}
       >
