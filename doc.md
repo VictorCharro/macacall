@@ -154,6 +154,11 @@ do app** -- o resto é secundário.
     `macacall-volumes`, voz e tela separados). Bug resolvido: o efeito do
     ensurdecer em `CallLiveKitSession` rodava a cada entrada/saída e fazia
     `setVolume(1)` em todo mundo; agora reaplica o volume salvo.
+  - **Volume máximo é 100%**: sem `webAudioMix` o LiveKit põe o volume
+    direto em `<audio>.volume`, que lança erro acima de 1. Um volume de
+    >100% salvo derrubava o app inteiro (tela "Vish, deu ruim") quando
+    alguém entrava/saía. Pra passar de 100% teria que ligar `webAudioMix`.
+  - Tela de erro mostra o nome/mensagem do erro e copia a pilha.
   - Botões "Link" (topo) e "grade" (call) foram removidos a pedido; clicar
     no tile em destaque volta pra grade.
 
