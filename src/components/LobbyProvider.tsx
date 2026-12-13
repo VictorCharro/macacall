@@ -245,11 +245,16 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
         bump();
       })
       .on(RoomEvent.Disconnected, () => {
-        if (!cancelled) retry = setTimeout(connect, 3000);
+        if (cancelled) return;
+        clearTimeout(retry);
+        retry = setTimeout(connect, 3000);
       });
 
+    let connecting = false;
+
     async function connect() {
-      if (cancelled) return;
+      if (cancelled || connecting || room.state === ConnectionState.Connected) return;
+      connecting = true;
       try {
         const res = await fetch("/api/livekit/token", {
           method: "POST",
@@ -263,7 +268,12 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "Não deu pra conectar");
         if (cancelled) return;
-        await room.connect(data.url, data.token, { autoSubscribe: false });
+        await Promise.race([
+          room.connect(data.url, data.token, { autoSubscribe: false }),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("o servidor de voz não respondeu")), 15000),
+          ),
+        ]);
         setError(null);
         const presence = presenceRef.current;
         if (Object.keys(presence).length > 0) {
@@ -275,7 +285,11 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {
         if (cancelled) return;
         setError(e instanceof Error ? e.message : "Não deu pra conectar");
+        await room.disconnect().catch(() => {});
+        clearTimeout(retry);
         retry = setTimeout(connect, 5000);
+      } finally {
+        connecting = false;
       }
     }
 

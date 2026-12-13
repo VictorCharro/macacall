@@ -396,7 +396,7 @@ function VoiceConnectedBar() {
 }
 
 function UserPanel() {
-  const { localIdentity, rename, connected: lobbyConnected } = useLobby();
+  const { localIdentity, rename, connected: lobbyConnected, error: lobbyError } = useLobby();
   const { micEnabled, deafened, toggleMic, toggleDeafen } = useCall();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -421,7 +421,9 @@ function UserPanel() {
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-accent">{name}</p>
           <p className="flex items-center gap-1 text-[11px] text-muted">
-            {lobbyConnected ? "Online" : "Conectando..."}
+            <span className={`truncate ${lobbyError && !lobbyConnected ? "text-danger" : ""}`}>
+              {lobbyConnected ? "Online" : lobbyError ? `Sem conexão: ${lobbyError}` : "Conectando..."}
+            </span>
             <Pencil className="h-3 w-3 opacity-0 group-hover:opacity-100" />
           </p>
         </div>
@@ -519,14 +521,18 @@ function IconButton({
 }
 
 function MemberList() {
-  const { members } = useLobby();
+  const { members, error } = useLobby();
   const inCall = members.filter((m) => m.voice);
   const idle = members.filter((m) => !m.voice);
   return (
     <div className="scroll-hover h-full overflow-y-auto px-2 py-3">
       {inCall.length > 0 && <MemberGroup title={`Em call — ${inCall.length}`} list={inCall} />}
       <MemberGroup title={`Online — ${idle.length}`} list={idle} />
-      {members.length === 0 && <p className="px-2 text-xs text-muted">Conectando...</p>}
+      {members.length === 0 && (
+        <p className="px-2 text-xs text-muted">
+          {error ? `Sem conexão com o servidor (${error}). Tentando de novo...` : "Conectando..."}
+        </p>
+      )}
     </div>
   );
 }
