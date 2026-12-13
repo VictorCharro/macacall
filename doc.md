@@ -45,7 +45,8 @@ do app** -- o resto é secundário.
   localStorage. Limpar o navegador = vira outra pessoa (sem perda real, não
   tem nada salvo no servidor).
 - **Canais** (`lib/rooms.ts`): fixos no código (`TEXT_CHANNELS`,
-  `VOICE_CHANNELS`). Canal de voz = sala do LiveKit com o mesmo slug.
+  `VOICE_CHANNELS`). Hoje: texto `#geral`; voz "Call", "Partido PB" e
+  "Castigo do Pedrão" (nomes escolhidos pelo dono). Canal de voz = sala do LiveKit com o mesmo slug.
 - **Token** (`app/api/livekit/token/route.ts`): sem auth, aceita só o lobby
   ou um canal de voz conhecido, valida nome e UUID, rate limit por IP em
   memória. Qualquer um com o link entra -- aceito pelo dono (app de amigos).
@@ -136,6 +137,34 @@ do app** -- o resto é secundário.
     mostra resolução × fps × Mbps × codec ao vivo e, pra quem transmite, se
     está "limitado pela internet/processador" (`qualityLimitationReason`).
   - Tile de tela usa sempre `object-contain` (antes cortava a tela no grid).
+
+## Áudio da transmissão no app desktop (só os apps escolhidos)
+
+- Problema: o "loopback" do Electron/Chromium pega o som do PC inteiro,
+  inclusive a voz da call, que volta como eco pra quem assiste. Nenhum dos
+  dois expõe o "process loopback" do Windows.
+- Solução (ideia estudada no Go Live/group-sharescreen, código nosso):
+  helper nativo `desktop/native/audiocap.cpp` → `macacall-audiocap.exe`
+  (`--list` lista apps com sessão de áudio; `--capture include|exclude
+  <pid>` escreve PCM s16le 48 kHz estéreo no stdout, "READY" no stderr, sai
+  quando o stdin fecha). Vai no instalador via `extraResources`.
+- `main.js`: o seletor de tela mostra "Compartilhar som dos seguintes apps"
+  (MacaCall sempre fora; desmarcados lembrados em `audio-prefs.json`). Nada
+  desmarcado = 1 captura `exclude <pid do MacaCall>`; algo desmarcado = 1
+  captura `include` por processo marcado (a API só aceita 1 processo por
+  captura), reescaneando a cada 4s. PCM vai por IPC (`sysaudio-data`).
+- Site (`src/lib/desktopAudio.ts`): se `window.macacallDesktop.systemAudio`
+  existe, junta os fluxos num AudioWorklet → MediaStreamTrack e publica como
+  áudio da tela (`startScreenShare` em `lib/screenShare.ts`). No navegador
+  comum segue o `getDisplayMedia` normal.
+- **Não testado num Windows de verdade quando foi escrito** (feito num
+  container Linux, compilado com mingw). Se der problema, olhar primeiro o
+  código de saída do helper (2 = Windows recusou o process loopback).
+- Release: workflow `.github/workflows/desktop-release.yml` (Actions → "Desktop
+  release" → Run workflow) compila o helper com MSVC, gera o instalador e
+  publica o release `desktop-v<versão>` com `latest.yml` -- o auto-update dos
+  apps instalados pega sozinho. Lembrar de subir o `version` em
+  `desktop/package.json` antes.
 
 ## App desktop (Electron, Windows)
 
