@@ -849,13 +849,78 @@ function setGame(game) {
   sendGame();
 }
 
+// Jogos conhecidos que costumam rodar em janela (não tela cheia), com o
+// nome certinho. Chave = exe em minúsculas.
+const KNOWN_GAMES = {
+  "robloxplayerbeta.exe": "Roblox",
+  "windows10universal.exe": "Roblox",
+  "minecraft.windows.exe": "Minecraft",
+  "javaw.exe": null, // só se o título disser Minecraft (ver abaixo)
+  "cs2.exe": "Counter-Strike 2",
+  "valorant-win64-shipping.exe": "VALORANT",
+  "league of legends.exe": "League of Legends",
+  "fortniteclient-win64-shipping.exe": "Fortnite",
+  "gta5.exe": "GTA V",
+  "gta5_enhanced.exe": "GTA V",
+  "rocketleague.exe": "Rocket League",
+  "r5apex.exe": "Apex Legends",
+  "r5apex_dx12.exe": "Apex Legends",
+  "dota2.exe": "Dota 2",
+  "overwatch.exe": "Overwatch 2",
+  "eldenring.exe": "Elden Ring",
+  "amongus.exe": "Among Us",
+  "fallguys_client_game.exe": "Fall Guys",
+  "terraria.exe": "Terraria",
+  "stardew valley.exe": "Stardew Valley",
+  "rainbowsix.exe": "Rainbow Six Siege",
+  "rainbowsix_vulkan.exe": "Rainbow Six Siege",
+  "deadbydaylight-win64-shipping.exe": "Dead by Daylight",
+  "cod.exe": "Call of Duty",
+  "pubg-win64-shipping.exe": "PUBG",
+  "tslgame.exe": "PUBG",
+};
+// Pastas de lojas de jogos: o que roda dali é jogo, mesmo em janela.
+const GAME_DIRS = [
+  "\\steamapps\\common\\",
+  "\\epic games\\",
+  "\\riot games\\",
+  "\\roblox\\versions\\",
+  "\\xboxgames\\",
+  "\\gog galaxy\\games\\",
+  "\\ea games\\",
+  "\\ubisoft game launcher\\games\\",
+  "\\battle.net\\",
+];
+// Launchers e afins que ficam nessas pastas mas não são o jogo.
+const NOT_GAME_EXES = new Set([
+  "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "riotclientservices.exe", "riotclientux.exe",
+  "riotclientuxrender.exe", "leagueclient.exe", "leagueclientux.exe", "leagueclientuxrender.exe",
+  "robloxplayerlauncher.exe", "battle.net.exe", "eadesktop.exe", "upc.exe", "galaxyclient.exe",
+  "unitycrashhandler64.exe", "crashreportclient.exe",
+]);
+
+function gameFromForeground(info) {
+  const exe = String(info.exe || "").toLowerCase();
+  if (!exe || NOT_GAMES.has(exe) || NOT_GAME_EXES.has(exe)) return null;
+  if (exe in KNOWN_GAMES) {
+    const known = KNOWN_GAMES[exe];
+    if (known) return known;
+    // javaw: só conta como Minecraft quando o título diz.
+    return /minecraft/i.test(String(info.title || "")) ? "Minecraft" : null;
+  }
+  const p = String(info.path || "").toLowerCase();
+  if (GAME_DIRS.some((d) => p.includes(d))) return cleanGameName(info);
+  if (info.full) return cleanGameName(info);
+  return null;
+}
+
 function detectGame() {
   if (!activityEnabled || !fgInfo) return;
-  if (!fgInfo.full || !fgInfo.pid || fgInfo.pid === process.pid) return;
-  if (NOT_GAMES.has(String(fgInfo.exe || "").toLowerCase())) return;
+  if (!fgInfo.pid || fgInfo.pid === process.pid) return;
   // Mesmo jogo: só atualiza o nome se ainda não tinha.
   if (currentGame && currentGame.pid === fgInfo.pid) return;
-  setGame({ pid: fgInfo.pid, name: cleanGameName(fgInfo) });
+  const name = gameFromForeground(fgInfo);
+  if (name) setGame({ pid: fgInfo.pid, name });
 }
 
 ipcMain.on("activity-enable", (event, on) => {

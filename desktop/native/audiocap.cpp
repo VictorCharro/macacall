@@ -356,6 +356,7 @@ static int watchForeground() {
     bool full = false;
     std::wstring exe;
     std::wstring title;
+    std::wstring fullPath;
     if (hwnd) {
       GetWindowThreadProcessId(hwnd, &pid);
       RECT wr{};
@@ -373,6 +374,7 @@ static int watchForeground() {
       std::wstring path = processPath(pid);
       size_t slash = path.find_last_of(L"\\/");
       exe = slash == std::wstring::npos ? path : path.substr(slash + 1);
+      fullPath = path;
       wchar_t t[128] = {0};
       GetWindowTextW(hwnd, t, 127);
       title = t;
@@ -384,7 +386,8 @@ static int watchForeground() {
     }
     std::string line = "{\"pid\":" + std::to_string(pid) + ",\"exe\":\"" + jsonEscape(toUtf8(exe)) +
                        "\",\"full\":" + (full ? "true" : "false") + ",\"title\":\"" +
-                       jsonEscape(toUtf8(title)) + "\",\"desc\":\"" + jsonEscape(toUtf8(desc)) + "\"}\n";
+                       jsonEscape(toUtf8(title)) + "\",\"desc\":\"" + jsonEscape(toUtf8(desc)) +
+                       "\",\"path\":\"" + jsonEscape(toUtf8(fullPath)) + "\"}\n";
     if (line != last) {
       last = line;
       writeAll(out, line.data(), (DWORD)line.size());

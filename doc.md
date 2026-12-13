@@ -348,6 +348,10 @@ do app** -- o resto é secundário.
   ligado (Configurações > Jogo e overlay, padrão ligado), o main.js roda o
   vigia sempre; janela em tela cheia/sem borda que não está em `NOT_GAMES`
   vira o jogo atual (nome = título, ou descrição, ou exe) e continua até o
+  processo fechar. Também conta em janela: exe de `KNOWN_GAMES` (Roblox,
+  Minecraft, CS2...) ou exe dentro de pasta de loja (`GAME_DIRS`: steamapps,
+  Epic, Riot, Roblox...; o helper manda `path`), menos launchers.
+  Antes só tela cheia contava, e o Roblox (janela) ficava de fora. Segue até o
   processo fechar (checa a cada 5 s). O site recebe por `activity.onGame` e
   publica o atributo `game` no lobby (`ActivitySync`). Aparece na lista de
   membros, no ícone de controle na lista da call e no seu painel.
