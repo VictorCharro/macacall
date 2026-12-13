@@ -131,6 +131,9 @@ do app** -- o resto é secundário.
   na mesma faixa com `replaceTrack`) / Transmitir outra tela / Qualidade
   (aplica ao vivo nas duas) / Compartilhar áudio (muta/desmuta; no desktop
   liga mesmo se começou sem).
+  O botão de transmissão da barra da call, com transmissão rolando, abre o
+  mesmo menu em versão curta (`ShareMenu basic`: parar / alterar / outra
+  tela); a engrenagem nele continua abrindo a qualidade.
 
 - **Quem está falando** (`lib/speaking.ts` + `SpeakingTracker.tsx`): dentro da call, mede o áudio de cada um (`useFastSpeaking`) e guarda num store global. A barra lateral (lista do canal de voz), o painel do usuário (`Avatar ring`) e o overlay leem dele. Só dá pra saber de quem está na mesma call que você.
 

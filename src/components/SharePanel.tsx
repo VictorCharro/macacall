@@ -211,14 +211,17 @@ export function CallQuickButtons() {
   );
 }
 
-function ShareMenu({
+export function ShareMenu({
   lp,
   anchorRef,
   onClose,
   run,
+  basic = false,
 }: {
   lp: LocalParticipant;
   anchorRef: React.RefObject<HTMLDivElement | null>;
+  /** Só parar / alterar / outra tela (menu do botão da barra da call). */
+  basic?: boolean;
   onClose: () => void;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -236,10 +239,12 @@ function ShareMenu({
     const r = anchorRef.current?.getBoundingClientRect();
     if (!el || !r) return;
     const m = 8;
-    el.style.left = `${Math.max(m, Math.min(r.left, window.innerWidth - el.offsetWidth - m))}px`;
+    // Na barra da call: centralizado em cima do botão; no painel: alinhado.
+    const want = basic ? r.left + r.width / 2 - el.offsetWidth / 2 : r.left;
+    el.style.left = `${Math.max(m, Math.min(want, window.innerWidth - el.offsetWidth - m))}px`;
     el.style.top = `${Math.max(m, r.top - el.offsetHeight - 8)}px`;
     el.style.visibility = "visible";
-  }, [anchorRef, hasSecond]);
+  }, [anchorRef, hasSecond, basic]);
 
   useLayoutEffect(() => {
     if (!qualityOpen) return;
@@ -336,7 +341,8 @@ function ShareMenu({
             <SquarePlus className="h-4 w-4" /> Transmitir outra tela junto
           </button>
         )}
-        <div className="my-1 border-t border-border" />
+        {!basic && <div className="my-1 border-t border-border" />}
+        {!basic && (
         <button
           ref={qualityItemRef}
           type="button"
@@ -347,6 +353,8 @@ function ShareMenu({
           <span>Qualidade da transmissão</span>
           <ChevronRight className="h-4 w-4 text-muted" />
         </button>
+        )}
+        {!basic && (
         <button
           type="button"
           disabled={!canAddAudio}
@@ -368,6 +376,7 @@ function ShareMenu({
             {audio === "on" && <Check className="h-3 w-3" />}
           </span>
         </button>
+        )}
       </div>
       {qualityOpen && (
         <div

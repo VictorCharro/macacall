@@ -51,9 +51,9 @@ import { GoLivePanel } from "@/components/GoLivePanel";
 import {
   applyScreenShareLive,
   startScreenShare,
-  stopAllScreens,
   type ShareSettings,
 } from "@/lib/screenShare";
+import { ShareMenu } from "@/components/SharePanel";
 import { avatarUrl } from "@/lib/avatar";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
 import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
@@ -180,6 +180,7 @@ export function CallInterface({
   // the quality mid-share (lib/screenShare.ts has the why of each setting).
   const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
   const [goLiveOpen, setGoLiveOpen] = useState(false);
+  const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const goLiveAnchorRef = useRef<HTMLDivElement>(null);
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -216,8 +217,9 @@ export function CallInterface({
 
   function handleScreenButton() {
     if (isScreenShareEnabled) {
+      // Transmitindo: abre o menu (parar / alterar / outra tela).
       setGoLiveOpen(false);
-      void stopAllScreens(localParticipant);
+      setShareMenuOpen((v) => !v);
     } else {
       setShareError(null);
       setGoLiveOpen((v) => !v);
@@ -370,7 +372,7 @@ export function CallInterface({
         <div ref={goLiveAnchorRef} className="relative">
           <CallButton
             onClick={handleScreenButton}
-            title={isScreenShareEnabled ? "Parar transmissão" : "Transmitir tela"}
+            title={isScreenShareEnabled ? "Opções da transmissão" : "Transmitir tela"}
             tone={isScreenShareEnabled ? "primary" : "neutral"}
           >
             {isScreenShareEnabled ? (
@@ -384,6 +386,7 @@ export function CallInterface({
               type="button"
               onClick={() => {
                 setShareError(null);
+                setShareMenuOpen(false);
                 setGoLiveOpen((v) => !v);
               }}
               title="Qualidade da transmissão"
@@ -392,6 +395,18 @@ export function CallInterface({
             >
               <Settings2 className="h-3.5 w-3.5" />
             </button>
+          )}
+          {shareMenuOpen && isScreenShareEnabled && (
+            <ShareMenu
+              basic
+              lp={localParticipant}
+              anchorRef={goLiveAnchorRef}
+              onClose={() => setShareMenuOpen(false)}
+              run={(action) => {
+                setShareMenuOpen(false);
+                return runShareAction(action);
+              }}
+            />
           )}
           {goLiveOpen && (
             <GoLivePanel
