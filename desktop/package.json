@@ -50,9 +50,13 @@
         "from": "native/macacall-audiocap.exe",
         "to": "native/macacall-audiocap.exe"
       }
+    ],
+    "asarUnpack": [
+      "node_modules/uiohook-napi/**"
     ]
   },
   "dependencies": {
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.9",
+    "uiohook-napi": "^1.5.5"
   }
 }

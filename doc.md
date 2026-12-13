@@ -186,10 +186,14 @@ do app** -- o resto é secundário.
     tile (`saveVolume(identity, ...)` + `useSavedVolume`), aplica na hora se
     a pessoa estiver na sua call (`setVolumeRoom`).
   - **Atalhos** (`src/lib/shortcuts.ts` + `ShortcutHandler`): mutar mic e
-    ensurdecer, padrão Ctrl+Shift+M / Ctrl+Shift+D, formato accelerator do
-    Electron. No desktop viram `globalShortcut` (IPC `shortcuts-set`, evento
-    `shortcut-triggered`) e funcionam em segundo plano; no navegador é
-    keydown com a aba em foco. Gravando um atalho novo, os ativos desligam.
+    ensurdecer, **qualquer tecla, sozinha ou com modificador** (ex.: "+"),
+    sem padrão. Guardado como modificadores + `KeyboardEvent.code`
+    ("Shift+Equal", "NumpadAdd") em `macacall-shortcuts-v2`. Janela em foco:
+    keydown na página (tecla sozinha não dispara digitando em input). Desktop
+    em segundo plano: `uiohook-napi` no main.js (hook que só observa, a
+    tecla continua funcionando nos outros apps; `asarUnpack` no
+    package.json); `globalShortcut` só de reserva se o uiohook não carregar
+    (esse rouba a tecla). Gravando um atalho novo, os ativos desligam.
   - Câmera desligada fica publicada como "mutada": `CallStage` filtra câmeras
     mutadas pra o tile voltar pro avatar (antes ficava preto).
   - Botões "Link" (topo) e "grade" (call) foram removidos a pedido; clicar

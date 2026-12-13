@@ -3,7 +3,9 @@
 import { useEffect, useRef } from "react";
 import { useCall } from "@/components/CallProvider";
 import {
+  comboMap,
   desktopShortcuts,
+  hasCommandModifier,
   isRecordingShortcut,
   loadShortcuts,
   onRecordingChange,
@@ -13,7 +15,17 @@ import {
   type Shortcuts,
 } from "@/lib/shortcuts";
 
-/** Liga os atalhos de mutar/ensurdecer (globais no desktop, por aba no navegador). */
+function isTyping(target: EventTarget | null) {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+}
+
+/**
+ * Liga os atalhos de mutar/ensurdecer. Com a janela em foco é sempre aqui
+ * (keydown); no app desktop o main.js cuida de quando o MacaCall está em
+ * segundo plano (teclado do sistema todo, sem roubar a tecla).
+ */
 export function ShortcutHandler() {
   const { toggleMic, toggleDeafen } = useCall();
   const actionsRef = useRef({ toggleMic, toggleDeafen });
@@ -27,34 +39,31 @@ export function ShortcutHandler() {
       else actionsRef.current.toggleDeafen();
     }
 
-    const desktop = desktopShortcuts();
-    if (desktop) {
-      let current: Shortcuts = loadShortcuts();
-      const register = () =>
-        void desktop.set(isRecordingShortcut() ? { mute: null, deafen: null } : current).catch(() => {});
-      register();
-      const offChange = onShortcutsChange((s) => {
-        current = s;
-        register();
-      });
-      const offRecording = onRecordingChange(register);
-      const offTriggered = desktop.onTriggered(run);
-      return () => {
-        offChange();
-        offRecording();
-        offTriggered();
-      };
-    }
-
     let current: Shortcuts = loadShortcuts();
+    const desktop = desktopShortcuts();
+    const register = () => {
+      if (!desktop) return;
+      void desktop
+        .set(isRecordingShortcut() ? { mute: null, deafen: null } : comboMap(current))
+        .catch(() => {});
+    };
+    register();
     const offChange = onShortcutsChange((s) => {
       current = s;
+      register();
     });
+    const offRecording = onRecordingChange(register);
+    const offTriggered = desktop?.onTriggered(run);
+
     function onKey(e: KeyboardEvent) {
       if (isRecordingShortcut() || e.repeat) return;
-      const combo = shortcutFromEvent(e);
-      if (!combo) return;
-      const action = (Object.keys(current) as ShortcutAction[]).find((a) => current[a] === combo);
+      const shortcut = shortcutFromEvent(e);
+      if (!shortcut) return;
+      // Tecla sozinha (ex.: "+") não conta enquanto digita no chat.
+      if (isTyping(e.target) && !hasCommandModifier(shortcut.combo)) return;
+      const action = (Object.keys(current) as ShortcutAction[]).find(
+        (a) => current[a]?.combo === shortcut.combo,
+      );
       if (!action) return;
       e.preventDefault();
       run(action);
@@ -62,6 +71,8 @@ export function ShortcutHandler() {
     window.addEventListener("keydown", onKey);
     return () => {
       offChange();
+      offRecording();
+      offTriggered?.();
       window.removeEventListener("keydown", onKey);
     };
   }, []);

@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import {
   DEFAULT_SHORTCUTS,
   SHORTCUT_LABELS,
+  comboMap,
   desktopShortcuts,
-  formatShortcut,
   loadShortcuts,
   saveShortcuts,
   setRecordingShortcut,
@@ -29,7 +29,7 @@ export function ShortcutsTab() {
     const desktop = desktopShortcuts();
     if (desktop) {
       desktop
-        .set(next)
+        .set(comboMap(next))
         .then(setFailed)
         .catch(() => setFailed([]));
     }
@@ -45,13 +45,13 @@ export function ShortcutsTab() {
         setRecording(null);
         return;
       }
-      const combo = shortcutFromEvent(e);
-      if (!combo) return; // só modificador ou tecla sem Ctrl/Alt: espera a combinação
+      const shortcut = shortcutFromEvent(e);
+      if (!shortcut) return; // só modificador: espera a tecla
       const action = recording!;
-      const next = { ...shortcuts, [action]: combo };
-      // Mesma combinação em duas ações: tira da outra.
+      const next = { ...shortcuts, [action]: shortcut };
+      // Mesma tecla em duas ações: tira da outra.
       for (const other of ACTIONS) {
-        if (other !== action && next[other] === combo) next[other] = null;
+        if (other !== action && next[other]?.combo === shortcut.combo) next[other] = null;
       }
       setRecording(null);
       commit(next);
@@ -68,8 +68,8 @@ export function ShortcutsTab() {
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted">
         {isDesktop
-          ? "No app desktop os atalhos funcionam mesmo com o MacaCall em segundo plano (no meio do jogo, por exemplo)."
-          : "No navegador os atalhos só funcionam com a aba do MacaCall em foco. No app desktop eles funcionam em qualquer lugar."}
+          ? "Funcionam mesmo com o MacaCall em segundo plano (no meio do jogo) e a tecla continua funcionando normal nos outros programas. Pode ser qualquer tecla, sozinha ou com Ctrl/Alt/Shift."
+          : "No navegador os atalhos só funcionam com a aba do MacaCall em foco. No app desktop eles funcionam em qualquer lugar. Pode ser qualquer tecla, sozinha ou com Ctrl/Alt/Shift."}
       </p>
 
       {ACTIONS.map((action) => (
@@ -98,7 +98,7 @@ export function ShortcutsTab() {
               {recording === action
                 ? "Aperte as teclas..."
                 : shortcuts[action]
-                  ? formatShortcut(shortcuts[action]!)
+                  ? shortcuts[action]!.label
                   : "Sem atalho"}
             </button>
             {shortcuts[action] && recording !== action && (
@@ -115,13 +115,13 @@ export function ShortcutsTab() {
       ))}
 
       <div className="flex items-center justify-between text-[11px] text-muted">
-        <span>Use Ctrl, Alt ou Win junto com a tecla (F1–F24 e o teclado numérico podem ir sozinhos).</span>
+        <span>Tecla sozinha não dispara enquanto você digita no chat do MacaCall. Esc cancela a gravação.</span>
         <button
           type="button"
           onClick={() => commit(DEFAULT_SHORTCUTS)}
           className="shrink-0 font-semibold hover:text-accent"
         >
-          Restaurar padrão
+          Limpar todos
         </button>
       </div>
     </div>

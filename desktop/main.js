@@ -527,20 +527,109 @@ async function startAppAudio(sender) {
 
 ipcMain.handle("sysaudio-start", (event) => startAppAudio(event.sender));
 
-// Atalhos globais (mutar / ensurdecer): funcionam com o MacaCall em segundo
-// plano, no meio do jogo, como no Discord. O site manda o mapa
-// { mute: "Ctrl+Shift+M", deafen: ... } (formato accelerator do Electron);
-// devolve as ações que o Windows recusou (atalho já usado por outro app).
+// Atalhos globais (mutar / ensurdecer), funcionando com o MacaCall em
+// segundo plano, no meio do jogo, como no Discord. O site manda
+// { mute: "Shift+Equal", deafen: "NumpadAdd", ... }: modificadores +
+// KeyboardEvent.code da tecla física.
+//
+// Escuta o teclado do sistema todo com uiohook (hook de baixo nível que só
+// observa: a tecla continua funcionando nos outros programas -- dá pra usar
+// "+" sozinho sem perder o "+" no jogo). globalShortcut do Electron "rouba"
+// a tecla do sistema inteiro, então só fica de reserva se o uiohook não
+// carregar. Com a janela do MacaCall em foco quem trata é a própria página
+// (sabe quando você está digitando no chat), então aqui ignora.
+let shortcutMap = {};
+let uiohook = null;
+let uiohookKeys = null;
+const pressedKeys = new Set();
+
+const CODE_TO_UIOHOOK = (() => {
+  const map = {};
+  for (let c = 65; c <= 90; c++) map[`Key${String.fromCharCode(c)}`] = String.fromCharCode(c);
+  for (let d = 0; d <= 9; d++) {
+    map[`Digit${d}`] = String(d);
+    map[`Numpad${d}`] = `Numpad${d}`;
+  }
+  for (let f = 1; f <= 24; f++) map[`F${f}`] = `F${f}`;
+  for (const k of [
+    "NumpadAdd", "NumpadSubtract", "NumpadMultiply", "NumpadDivide", "NumpadDecimal", "NumpadEnter",
+    "Equal", "Minus", "Semicolon", "Comma", "Period", "Slash", "Backquote", "BracketLeft", "BracketRight",
+    "Backslash", "Quote", "Space", "Enter", "Tab", "Backspace", "Insert", "Delete", "Home", "End",
+    "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "CapsLock",
+  ]) map[k] = k;
+  return map;
+})();
+
+function startUiohook() {
+  if (uiohook) return true;
+  try {
+    const mod = require("uiohook-napi");
+    uiohookKeys = {};
+    for (const [code, name] of Object.entries(CODE_TO_UIOHOOK)) {
+      const keycode = mod.UiohookKey[name];
+      if (keycode !== undefined) uiohookKeys[keycode] = code;
+    }
+    mod.uIOhook.on("keydown", (e) => {
+      if (pressedKeys.has(e.keycode)) return; // tecla segurada repete keydown
+      pressedKeys.add(e.keycode);
+      const code = uiohookKeys[e.keycode];
+      if (!code || !mainWindow || mainWindow.isDestroyed() || mainWindow.isFocused()) return;
+      const mods = [];
+      if (e.ctrlKey) mods.push("Ctrl");
+      if (e.altKey) mods.push("Alt");
+      if (e.shiftKey) mods.push("Shift");
+      if (e.metaKey) mods.push("Meta");
+      const combo = [...mods, code].join("+");
+      for (const [action, wanted] of Object.entries(shortcutMap)) {
+        if (wanted === combo) mainWindow.webContents.send("shortcut-triggered", action);
+      }
+    });
+    mod.uIOhook.on("keyup", (e) => pressedKeys.delete(e.keycode));
+    mod.uIOhook.start();
+    uiohook = mod.uIOhook;
+    return true;
+  } catch (err) {
+    console.error("uiohook indisponível, usando globalShortcut", err);
+    return false;
+  }
+}
+
+// Reserva: combo do site -> accelerator do Electron.
+function comboToAccelerator(combo) {
+  const parts = combo.split("+");
+  const code = parts.pop();
+  const mods = parts.map((m) => (m === "Meta" ? "Super" : m));
+  const special = {
+    Equal: "=", Minus: "-", Semicolon: ";", Comma: ",", Period: ".", Slash: "/", Backquote: "`",
+    BracketLeft: "[", BracketRight: "]", Backslash: "\\", Quote: "'", NumpadAdd: "numadd",
+    NumpadSubtract: "numsub", NumpadMultiply: "nummult", NumpadDivide: "numdiv", NumpadDecimal: "numdec",
+    ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
+  };
+  let key = special[code];
+  if (!key && /^Key[A-Z]$/.test(code)) key = code.slice(3);
+  if (!key && /^Digit\d$/.test(code)) key = code.slice(5);
+  if (!key && /^Numpad\d$/.test(code)) key = `num${code.slice(6)}`;
+  if (!key) key = code;
+  return [...mods, key].join("+");
+}
+
 ipcMain.handle("shortcuts-set", (event, map) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return [];
+  shortcutMap = {};
+  for (const [action, combo] of Object.entries(map ?? {})) {
+    if ((action === "mute" || action === "deafen") && typeof combo === "string" && combo) {
+      shortcutMap[action] = combo;
+    }
+  }
   globalShortcut.unregisterAll();
+  if (startUiohook()) return [];
+
   const failed = [];
-  for (const [action, accelerator] of Object.entries(map ?? {})) {
-    if (action !== "mute" && action !== "deafen") continue;
-    if (typeof accelerator !== "string" || !accelerator) continue;
+  for (const [action, combo] of Object.entries(shortcutMap)) {
     let ok = false;
     try {
-      ok = globalShortcut.register(accelerator, () => {
+      ok = globalShortcut.register(comboToAccelerator(combo), () => {
+        // Aqui a tecla é "roubada", nem a página recebe: dispara sempre.
         mainWindow?.webContents.send("shortcut-triggered", action);
       });
     } catch {
@@ -551,7 +640,14 @@ ipcMain.handle("shortcuts-set", (event, map) => {
   return failed;
 });
 
-app.on("will-quit", () => globalShortcut.unregisterAll());
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
+  try {
+    uiohook?.stop();
+  } catch {
+    // já parado
+  }
+});
 ipcMain.on("sysaudio-stop", () => stopAppAudio());
 
 function createTray() {
