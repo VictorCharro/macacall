@@ -65,14 +65,27 @@ jobs:
 
       - run: npm install --no-audit --no-fund
 
-      - name: Criar a tag do release
+      # O release é criado antes (rascunho) e o electron-builder só sobe os
+      # arquivos nele. Deixar o electron-builder criar fazia dois releases com
+      # a mesma tag (ele publica os arquivos em paralelo e os dois criavam).
+      - name: Criar o release (rascunho)
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="desktop-v${{ steps.version.outputs.version }}"
-          git tag "$tag" "$GITHUB_SHA"
-          git push origin "$tag"
+          v="${{ steps.version.outputs.version }}"
+          gh release create "desktop-v$v" --draft --target "$GITHUB_SHA" \
+            --title "MacaCall Desktop v$v" --notes "Atualização automática do app desktop."
 
-      - name: Gerar e publicar o instalador
+      - name: Gerar e subir o instalador
         run: npx electron-builder --win --x64 --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Só agora, com instalador + latest.yml no lugar, o release vira público
+      # e os apps instalados enxergam a atualização.
+      - name: Publicar o release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "desktop-v${{ steps.version.outputs.version }}" --draft=false --latest

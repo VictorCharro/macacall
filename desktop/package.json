@@ -30,7 +30,7 @@
       "owner": "VictorCharro",
       "repo": "macacall",
       "tagNamePrefix": "desktop-v",
-      "releaseType": "release"
+      "releaseType": "draft"
     },
     "win": {
       "target": "nsis",
