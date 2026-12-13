@@ -17,6 +17,7 @@ import {
   Users,
   Pencil,
   Signal,
+  Paperclip,
 } from "lucide-react";
 import { CallProvider, useCall } from "@/components/CallProvider";
 import {
@@ -31,6 +32,8 @@ import { SettingsModal } from "@/components/SettingsModal";
 import { ShortcutHandler } from "@/components/ShortcutHandler";
 import { MuteSounds } from "@/components/MuteSounds";
 import { useMemberVolumeMenu } from "@/components/MemberVolumeMenu";
+import { ChatAttachment } from "@/components/ChatAttachment";
+import { ATTACHMENT_MAX_BYTES } from "@/lib/attachments";
 import { Modal } from "@/components/Modal";
 import { PingIndicator, SignalBars } from "@/components/PingIndicator";
 import { avatarUrl } from "@/lib/avatar";
@@ -740,10 +743,25 @@ function formatTime(ts: number) {
 }
 
 function TextChannel({ slug, name }: { slug: string; name: string }) {
-  const { messages, send, connected } = useLobby();
+  const { messages, send, sendFile, connected } = useLobby();
   const list = messages[slug] ?? [];
   const [draft, setDraft] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Anexar (botão), arrastar e soltar, ou colar print com Ctrl+V.
+  function sendFiles(files: FileList | File[]) {
+    setFileError(null);
+    for (const f of Array.from(files)) {
+      if (f.size > ATTACHMENT_MAX_BYTES) {
+        setFileError(`"${f.name}" passa de 10 MB.`);
+        continue;
+      }
+      sendFile(slug, f).catch(() => setFileError(`Não deu pra enviar "${f.name}".`));
+    }
+  }
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -756,7 +774,29 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          setDragging(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setDragging(false);
+        sendFiles(e.dataTransfer.files);
+      }}
+    >
+      {dragging && (
+        <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10 text-lg font-bold text-accent">
+          Solte pra enviar em #{name}
+        </div>
+      )}
       <div className="scroll-hover min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {list.length === 0 ? (
           <div className="flex h-full flex-col justify-end pb-4">
@@ -785,7 +825,35 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
         }}
         className="shrink-0 px-4 pb-5"
       >
+        {fileError && <p className="mb-1.5 text-xs text-danger">{fileError}</p>}
+        <div className="flex items-start gap-2 rounded-lg bg-card-2 pl-2">
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          title="Enviar arquivo ou imagem (até 10 MB)"
+          aria-label="Enviar arquivo"
+          className="mt-2 rounded-full p-1.5 text-muted transition hover:bg-card-3 hover:text-accent"
+        >
+          <Paperclip className="h-5 w-5" />
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files?.length) sendFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
         <textarea
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files);
+            if (files.length > 0) {
+              e.preventDefault();
+              sendFiles(files);
+            }
+          }}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -797,8 +865,9 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
           maxLength={MESSAGE_MAX}
           rows={1}
           placeholder={connected ? `Conversar em #${name}` : "Conectando..."}
-          className="max-h-40 w-full resize-none rounded-lg bg-card-2 px-4 py-3 text-[15px] text-foreground outline-none placeholder:text-muted"
+          className="max-h-40 w-full resize-none bg-transparent py-3 pr-4 text-[15px] text-foreground outline-none placeholder:text-muted"
         />
+        </div>
       </form>
     </div>
   );
@@ -810,7 +879,8 @@ function MessageRow({ msg, prev }: { msg: ChatMessage; prev?: ChatMessage }) {
   if (grouped) {
     return (
       <div className="pl-14 hover:bg-card-3/20">
-        <MessageText text={msg.text} />
+        {msg.text && <MessageText text={msg.text} />}
+        {msg.file && <ChatAttachment file={msg.file} />}
       </div>
     );
   }
@@ -822,7 +892,8 @@ function MessageRow({ msg, prev }: { msg: ChatMessage; prev?: ChatMessage }) {
           <span className="font-semibold text-accent">{msg.name}</span>
           <span className="text-xs text-muted">{formatTime(msg.ts)}</span>
         </p>
-        <MessageText text={msg.text} />
+        {msg.text && <MessageText text={msg.text} />}
+        {msg.file && <ChatAttachment file={msg.file} />}
       </div>
     </div>
   );

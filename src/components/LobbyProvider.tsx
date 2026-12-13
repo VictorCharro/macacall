@@ -18,6 +18,13 @@ import {
   type TextStreamReader,
 } from "livekit-client";
 import { LOBBY_ROOM } from "@/lib/rooms";
+import {
+  ATTACHMENT_MAX_BYTES,
+  markAttachmentFailed,
+  markAttachmentPending,
+  storeAttachment,
+  type ChatFile,
+} from "@/lib/attachments";
 import { getIdentity, loadDisplayName } from "@/lib/identity";
 
 /**
@@ -42,6 +49,8 @@ export type ChatMessage = {
   ts: number;
   from: string;
   name: string;
+  /** Arquivo/print anexado (os bytes vão à parte, ver lib/attachments.ts). */
+  file?: ChatFile;
 };
 
 export type Member = {
@@ -77,6 +86,8 @@ type LobbyValue = {
   activeChannel: string;
   setActiveChannel: (slug: string) => void;
   send: (channel: string, text: string) => void;
+  /** Manda um arquivo/print (até 10 MB) pro canal. Lança erro se passar. */
+  sendFile: (channel: string, file: File) => Promise<void>;
   setPresence: (presence: Partial<Presence>) => void;
   rename: (name: string) => void;
   /** Semente do avatar de cada pessoa online (identity → semente). */
@@ -95,6 +106,7 @@ export function useLobby() {
 
 const CHAT_TOPIC = "mc-chat";
 const HISTORY_TOPIC = "mc-history";
+const FILE_TOPIC = "mc-file";
 const STORAGE_KEY = "macacall-chat";
 const PER_CHANNEL = 150;
 export const MESSAGE_MAX = 2000;
@@ -118,7 +130,23 @@ function isChatMessage(m: unknown): m is ChatMessage {
     typeof x.ts === "number" &&
     typeof x.from === "string" &&
     typeof x.name === "string" &&
-    x.text.length <= MESSAGE_MAX
+    x.text.length <= MESSAGE_MAX &&
+    (x.file === undefined || isChatFile(x.file))
+  );
+}
+
+function isChatFile(f: unknown): f is ChatFile {
+  if (!f || typeof f !== "object") return false;
+  const x = f as Record<string, unknown>;
+  return (
+    typeof x.id === "string" &&
+    x.id.length <= 64 &&
+    typeof x.name === "string" &&
+    x.name.length <= 200 &&
+    typeof x.size === "number" &&
+    x.size <= ATTACHMENT_MAX_BYTES &&
+    typeof x.mime === "string" &&
+    x.mime.length <= 100
   );
 }
 
@@ -209,9 +237,29 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       try {
         const msg = await readJson(reader);
         // O remetente tem que ser quem diz que é.
-        if (isChatMessage(msg) && msg.from === info.identity) receive([msg], true);
+        if (isChatMessage(msg) && msg.from === info.identity) {
+          if (msg.file) {
+            const fileId = msg.file.id;
+            markAttachmentPending(fileId);
+            // Se os bytes não chegarem em 2 min, para de mostrar "recebendo".
+            setTimeout(() => markAttachmentFailed(fileId), 120_000);
+          }
+          receive([msg], true);
+        }
       } catch {
         // mensagem quebrada: ignora
+      }
+    });
+    room.registerByteStreamHandler(FILE_TOPIC, async (reader) => {
+      try {
+        const fileId = reader.info.attributes?.fileId;
+        if (!fileId || (reader.info.size ?? 0) > ATTACHMENT_MAX_BYTES) return;
+        const chunks = await reader.readAll();
+        const blob = new Blob(chunks as BlobPart[], { type: reader.info.mimeType || "application/octet-stream" });
+        if (blob.size > ATTACHMENT_MAX_BYTES) return;
+        storeAttachment(fileId, blob);
+      } catch {
+        // transferência quebrou: fica sem o arquivo
       }
     });
     room.registerTextStreamHandler(HISTORY_TOPIC, async (reader) => {
@@ -313,6 +361,7 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(retry);
       room.unregisterTextStreamHandler(CHAT_TOPIC);
       room.unregisterTextStreamHandler(HISTORY_TOPIC);
+      room.unregisterByteStreamHandler(FILE_TOPIC);
       room.removeAllListeners();
       void room.disconnect();
     };
@@ -348,6 +397,41 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       if (room.state === ConnectionState.Connected) {
         room.localParticipant.sendText(JSON.stringify(msg), { topic: CHAT_TOPIC }).catch(() => {});
       }
+    },
+    [room, receive, localIdentity],
+  );
+
+  const sendFile = useCallback(
+    async (channel: string, file: File) => {
+      if (file.size > ATTACHMENT_MAX_BYTES) throw new Error("Arquivo maior que 10 MB.");
+      const id = crypto.randomUUID();
+      const mime = file.type || "application/octet-stream";
+      const msg: ChatMessage = {
+        id: crypto.randomUUID(),
+        channel,
+        text: "",
+        ts: Date.now(),
+        from: localIdentity,
+        name: room.localParticipant.name || loadDisplayName() || "Macaco",
+        file: { id, name: (file.name || "print.png").slice(0, 200), size: file.size, mime },
+      };
+      storeAttachment(id, file);
+      receive([msg], false);
+      if (room.state !== ConnectionState.Connected) return;
+      await room.localParticipant.sendText(JSON.stringify(msg), { topic: CHAT_TOPIC }).catch(() => {});
+      // Bytes vão no lobby (não na conexão da call), em pedaços de 64 KB.
+      const writer = await room.localParticipant.streamBytes({
+        topic: FILE_TOPIC,
+        name: msg.file!.name,
+        mimeType: mime,
+        totalSize: file.size,
+        attributes: { fileId: id },
+      });
+      const data = new Uint8Array(await file.arrayBuffer());
+      for (let i = 0; i < data.length; i += 64 * 1024) {
+        await writer.write(data.subarray(i, i + 64 * 1024));
+      }
+      await writer.close();
     },
     [room, receive, localIdentity],
   );
@@ -402,6 +486,7 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       activeChannel,
       setActiveChannel,
       send,
+      sendFile,
       setPresence,
       rename,
       avatarSeeds,
@@ -419,6 +504,7 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       activeChannel,
       setActiveChannel,
       send,
+      sendFile,
       setPresence,
       rename,
     ],

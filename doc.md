@@ -64,6 +64,15 @@ do app** -- o resto é secundário.
     no localStorage; quando alguém entra no lobby, quem está online há mais
     tempo manda o histórico só pra ele (tópico `mc-history`). Se ninguém
     online tiver o histórico, ele não aparece. Sem banco, é o limite.
+  - **Arquivos e prints** (`lib/attachments.ts`, `ChatAttachment.tsx`):
+    botão de clipe, arrastar e soltar no canal, ou Ctrl+V de print. Até 10 MB
+    por arquivo. A mensagem leva `file {id,name,size,mime}` pelo `mc-chat` e
+    os bytes vão por byte stream (tópico `mc-file`, atributo `fileId`) na
+    conexão do lobby, nunca na da call. Quem recebe guarda o Blob no
+    IndexedDB (`macacall`/`files`) e mostra prévia (imagem abre em tela
+    cheia ao clicar) ou cartão de download. **Só quem está online na hora
+    recebe**: o histórico repassa só a mensagem, então quem chega depois vê
+    "não disponível". Sem servidor de arquivos de propósito.
 - **Ordem dos providers importa**: `LobbyProvider` > `CallProvider` >
   `AppShell`. O `CallProvider` troca a árvore dos filhos ao entrar/sair da
   call (embrulha em `<LiveKitRoom>`), o que **remonta** tudo abaixo dele --
