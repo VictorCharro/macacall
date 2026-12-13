@@ -268,7 +268,7 @@ function ChannelSidebar({ onPick }: { onPick: () => void }) {
   return (
     <nav className="flex h-full flex-col bg-card">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border-soft px-4 font-bold text-accent shadow-sm">
-        <span className="text-xl">🐵</span> MacaCall
+        <Image src="/brand.png" alt="" width={22} height={22} className="rounded-md" /> MacaCall
       </div>
 
       <div className="scroll-hover min-h-0 flex-1 overflow-y-auto px-2 py-3">
