@@ -22,6 +22,20 @@ export function setWatching(identity: string, value: boolean) {
   listeners.forEach((l) => l());
 }
 
+// A sua própria transmissão: por padrão você se vê; dá pra esconder a
+// prévia (só no seu app, quem assiste continua recebendo normal).
+let ownHidden = false;
+
+export function isOwnWatched() {
+  return !ownHidden;
+}
+
+export function setOwnWatched(value: boolean) {
+  if (ownHidden === !value) return;
+  ownHidden = !value;
+  listeners.forEach((l) => l());
+}
+
 export function onWatchingChange(listener: () => void) {
   listeners.add(listener);
   return () => {

@@ -49,7 +49,7 @@ import { applyScreenShareLive, startScreenShare, type ShareSettings } from "@/li
 import { avatarUrl } from "@/lib/avatar";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
 import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
-import { isWatching, setWatching, useIsWatching } from "@/lib/watching";
+import { isOwnWatched, isWatching, setOwnWatched, setWatching, useIsWatching } from "@/lib/watching";
 
 type StageItem = {
   key: string;
@@ -142,7 +142,7 @@ export function CallInterface({
   const screenShareItem = stageItems.find(
     (i) =>
       i.trackRef?.source === Track.Source.ScreenShare &&
-      (i.participant.isLocal || isWatching(i.participant.identity)),
+      (i.participant.isLocal ? isOwnWatched() : isWatching(i.participant.identity)),
   );
   const spotlightKey = forceGrid
     ? null
@@ -526,9 +526,11 @@ function Tile({
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
   const { avatarSeeds, pings } = useLobby();
   const small = (size === "thumb" || compact) && !isFullscreen;
-  const watched = useIsWatching(participant.identity);
-  // Tela de outra pessoa que você ainda não está assistindo: só prévia.
-  const preview = isScreenShare && !participant.isLocal && !watched;
+  const watchedOther = useIsWatching(participant.identity);
+  const watched = participant.isLocal ? isOwnWatched() : watchedOther;
+  // Tela que você não está assistindo (de outra pessoa, ou a sua escondida):
+  // só prévia com o botão de assistir.
+  const preview = isScreenShare && !watched;
   const [statsOpen, setStatsOpen] = useState(false);
   // Tela cheia: cursor e controles somem depois de 2s com o mouse parado
   // (voltam ao mexer), igual player de vídeo.
@@ -638,12 +640,13 @@ function Tile({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setWatching(participant.identity, true);
+                if (participant.isLocal) setOwnWatched(true);
+                else setWatching(participant.identity, true);
               }}
               className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-bold text-white shadow-lg transition hover:brightness-110"
             >
               <Eye className="h-4 w-4" />
-              Assistir transmissão
+              {participant.isLocal ? "Ver minha transmissão" : "Assistir transmissão"}
             </button>
           )}
         </div>
@@ -730,14 +733,15 @@ function Tile({
           }`}
           onClick={(e) => e.stopPropagation()}
         >
-          {isScreenShare && !participant.isLocal && (
+          {isScreenShare && (
             <button
               type="button"
               onClick={() => {
                 if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-                setWatching(participant.identity, false);
+                if (participant.isLocal) setOwnWatched(false);
+                else setWatching(participant.identity, false);
               }}
-              title="Parar de assistir"
+              title={participant.isLocal ? "Esconder minha transmissão (só pra você)" : "Parar de assistir"}
               aria-label="Parar de assistir"
               className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white opacity-0 transition hover:bg-black/80 group-hover:opacity-100"
             >
@@ -759,9 +763,7 @@ function Tile({
           )}
           {remoteParticipant && (
             <div
-              className={`group/vol flex h-8 items-center rounded-full bg-black/60 text-white transition group-hover:opacity-100 ${
-                volume === 0 ? "opacity-100" : "opacity-0"
-              }`}
+              className="group/vol flex h-8 items-center rounded-full bg-black/60 text-white opacity-0 transition group-hover:opacity-100"
               title={isScreenShare ? `Volume da tela de ${name}` : `Volume de ${name}`}
             >
               <div className="flex w-0 items-center gap-2 overflow-hidden transition-all duration-150 group-hover/vol:w-36 group-hover/vol:pl-3">
