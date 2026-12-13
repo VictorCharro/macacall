@@ -45,7 +45,7 @@ import { GoLivePanel } from "@/components/GoLivePanel";
 import { applyScreenShareLive, startScreenShare, type ShareSettings } from "@/lib/screenShare";
 import { avatarUrl } from "@/lib/avatar";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
-import { getSavedVolume, MAX_VOLUME, saveVolume } from "@/lib/volumes";
+import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
 
 type StageItem = {
   key: string;
@@ -524,16 +524,13 @@ function Tile({
   // Mic and screen-share audio are separately adjustable per participant.
   const remoteParticipant = !participant.isLocal ? (participant as RemoteParticipant) : null;
   const volumeSource = isScreenShare ? Track.Source.ScreenShareAudio : Track.Source.Microphone;
-  const [volume, setVolumeState] = useState(() =>
-    remoteParticipant ? getSavedVolume(remoteParticipant.identity, volumeSource) : 1,
-  );
+  const volume = useSavedVolume(participant.identity, volumeSource);
   // Volume antes de mutar pelo botão do tile, pra voltar no mesmo nível.
   const lastVolumeRef = useRef(volume > 0 ? volume : 1);
   function applyVolume(next: number) {
     if (!remoteParticipant) return;
-    setVolumeState(next);
     if (next > 0) lastVolumeRef.current = next;
-    saveVolume(remoteParticipant, volumeSource, next);
+    saveVolume(remoteParticipant.identity, volumeSource, next);
   }
 
   useEffect(() => {

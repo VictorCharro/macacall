@@ -19,10 +19,18 @@ import {
   Signal,
 } from "lucide-react";
 import { CallProvider, useCall } from "@/components/CallProvider";
-import { LobbyProvider, useLobby, MESSAGE_MAX, type ChatMessage, type Member } from "@/components/LobbyProvider";
+import {
+  LobbyProvider,
+  useLobby,
+  MESSAGE_MAX,
+  type ChatMessage,
+  type Member,
+} from "@/components/LobbyProvider";
 import { CallInterface } from "@/components/CallStage";
 import { SettingsModal } from "@/components/SettingsModal";
 import { ShortcutHandler } from "@/components/ShortcutHandler";
+import { MuteSounds } from "@/components/MuteSounds";
+import { useMemberVolumeMenu } from "@/components/MemberVolumeMenu";
 import { Modal } from "@/components/Modal";
 import { PingIndicator } from "@/components/PingIndicator";
 import { avatarUrl } from "@/lib/avatar";
@@ -61,10 +69,18 @@ function NameGate({ onDone }: { onDone: (name: string) => void }) {
   const clean = cleanDisplayName(value);
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6 px-6 py-10 text-center">
-      <Image src="/brand.png" alt="" width={96} height={96} className="rounded-3xl" priority />
+      <Image
+        src="/brand.png"
+        alt=""
+        width={96}
+        height={96}
+        className="rounded-3xl"
+        priority
+      />
       <h1 className="text-4xl font-bold text-accent sm:text-5xl">MacaCall</h1>
       <p className="max-w-md text-lg text-muted">
-        Voz, chat e tela compartilhada em alta qualidade pro bando. Sem conta: só o nome.
+        Voz, chat e tela compartilhada em alta qualidade pro bando. Sem conta:
+        só o nome.
       </p>
       <form
         onSubmit={(e) => {
@@ -115,7 +131,10 @@ function AppShell() {
   // Link direto: /?canal=call abre aquele canal.
   useEffect(() => {
     const canal = new URLSearchParams(window.location.search).get("canal");
-    if (canal && (isVoice(canal) || TEXT_CHANNELS.some((c) => c.slug === canal))) {
+    if (
+      canal &&
+      (isVoice(canal) || TEXT_CHANNELS.some((c) => c.slug === canal))
+    ) {
       setActiveChannel(canal);
     }
   }, [setActiveChannel]);
@@ -127,6 +146,7 @@ function AppShell() {
     <div className="fixed inset-0 flex overflow-hidden bg-background">
       <PresenceSync />
       <ShortcutHandler />
+      <MuteSounds />
       {connected && <SharePresenceSync />}
 
       {/* Lista de canais: fixa no desktop, gaveta no celular. */}
@@ -138,7 +158,10 @@ function AppShell() {
         <ChannelSidebar onPick={() => setDrawerOpen(false)} />
       </div>
       {drawerOpen && (
-        <div className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setDrawerOpen(false)} />
+        <div
+          className="fixed inset-0 z-30 bg-black/50 md:hidden"
+          onClick={() => setDrawerOpen(false)}
+        />
       )}
 
       <main className="flex min-w-0 flex-1 flex-col">
@@ -156,7 +179,9 @@ function AppShell() {
           ) : (
             <Hash className="h-5 w-5 shrink-0 text-muted" />
           )}
-          <h1 className="truncate font-bold text-accent">{voiceDef?.name ?? textDef?.name}</h1>
+          <h1 className="truncate font-bold text-accent">
+            {voiceDef?.name ?? textDef?.name}
+          </h1>
           <div className="ml-auto flex items-center gap-1">
             <button
               type="button"
@@ -175,7 +200,10 @@ function AppShell() {
         {voiceDef ? (
           <VoiceChannelView slug={voiceDef.slug} name={voiceDef.name} />
         ) : (
-          <TextChannel slug={textDef?.slug ?? "geral"} name={textDef?.name ?? "geral"} />
+          <TextChannel
+            slug={textDef?.slug ?? "geral"}
+            name={textDef?.name ?? "geral"}
+          />
         )}
       </main>
 
@@ -242,7 +270,14 @@ function ChannelSidebar({ onPick }: { onPick: () => void }) {
   return (
     <nav className="flex h-full flex-col bg-card">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border-soft px-4 font-bold text-accent shadow-sm">
-        <Image src="/brand.png" alt="" width={22} height={22} className="rounded-md" /> MacaCall
+        <Image
+          src="/brand.png"
+          alt=""
+          width={22}
+          height={22}
+          className="rounded-md"
+        />{" "}
+        MacaCall
       </div>
 
       <div className="scroll-hover min-h-0 flex-1 overflow-y-auto px-2 py-3">
@@ -301,19 +336,7 @@ function ChannelSidebar({ onPick }: { onPick: () => void }) {
               {inside.length > 0 && (
                 <ul className="mb-1 ml-6 mt-0.5 flex flex-col gap-0.5">
                   {inside.map((m) => (
-                    <li key={m.identity} className="flex items-center gap-2 rounded px-1.5 py-1 text-xs text-muted">
-                      <Avatar identity={m.identity} size={20} />
-                      <span className="truncate">{m.name}</span>
-                      <span className="ml-auto flex shrink-0 items-center gap-1">
-                        {m.sharing && (
-                          <span className="rounded bg-danger px-1 text-[9px] font-black uppercase text-white">
-                            Ao vivo
-                          </span>
-                        )}
-                        {m.micMuted && <MicOff className="h-3 w-3" />}
-                        {m.deafened && <HeadphoneOff className="h-3 w-3" />}
-                      </span>
-                    </li>
+                    <VoiceMemberItem key={m.identity} member={m} />
                   ))}
                 </ul>
               )}
@@ -328,9 +351,40 @@ function ChannelSidebar({ onPick }: { onPick: () => void }) {
   );
 }
 
-function SectionTitle({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+function VoiceMemberItem({ member: m }: { member: Member }) {
+  const { onContextMenu, menu } = useMemberVolumeMenu(m);
   return (
-    <p className={`mb-1 px-2 text-[11px] font-bold uppercase tracking-wide text-muted ${className}`}>
+    <li
+      onContextMenu={onContextMenu}
+      className="flex items-center gap-2 rounded px-1.5 py-1 text-xs text-muted hover:bg-card-2/60"
+    >
+      <Avatar identity={m.identity} size={20} />
+      <span className="truncate">{m.name}</span>
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        {m.sharing && (
+          <span className="rounded bg-danger px-1 text-[9px] font-black uppercase text-white">
+            Ao vivo
+          </span>
+        )}
+        {m.micMuted && <MicOff className="h-3 w-3" />}
+        {m.deafened && <HeadphoneOff className="h-3 w-3" />}
+      </span>
+      {menu}
+    </li>
+  );
+}
+
+function SectionTitle({
+  children,
+  className = "",
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <p
+      className={`mb-1 px-2 text-[11px] font-bold uppercase tracking-wide text-muted ${className}`}
+    >
       {children}
     </p>
   );
@@ -347,11 +401,19 @@ function VoiceConnectedBar() {
         onClick={() => activeCall && setActiveChannel(activeCall.roomId)}
         className="min-w-0 flex-1 text-left"
       >
-        <p className={`flex items-center gap-1 text-xs font-bold ${error ? "text-danger" : "text-secondary"}`}>
+        <p
+          className={`flex items-center gap-1 text-xs font-bold ${error ? "text-danger" : "text-secondary"}`}
+        >
           <Signal className="h-3.5 w-3.5" />
-          {error ? "Falha na voz" : connected ? "Voz conectada" : "Conectando..."}
+          {error
+            ? "Falha na voz"
+            : connected
+              ? "Voz conectada"
+              : "Conectando..."}
         </p>
-        <p className="truncate text-xs text-muted">{error ?? voiceName(activeCall?.roomId ?? null)}</p>
+        <p className="truncate text-xs text-muted">
+          {error ?? voiceName(activeCall?.roomId ?? null)}
+        </p>
       </button>
       {connected && <PingIndicator />}
       {activeCall && (
@@ -370,7 +432,12 @@ function VoiceConnectedBar() {
 }
 
 function UserPanel() {
-  const { localIdentity, rename, connected: lobbyConnected, error: lobbyError } = useLobby();
+  const {
+    localIdentity,
+    rename,
+    connected: lobbyConnected,
+    error: lobbyError,
+  } = useLobby();
   const { micEnabled, deafened, toggleMic, toggleDeafen } = useCall();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -395,18 +462,40 @@ function UserPanel() {
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-accent">{name}</p>
           <p className="flex items-center gap-1 text-[11px] text-muted">
-            <span className={`truncate ${lobbyError && !lobbyConnected ? "text-danger" : ""}`}>
-              {lobbyConnected ? "Online" : lobbyError ? `Sem conexão: ${lobbyError}` : "Conectando..."}
+            <span
+              className={`truncate ${lobbyError && !lobbyConnected ? "text-danger" : ""}`}
+            >
+              {lobbyConnected
+                ? "Online"
+                : lobbyError
+                  ? `Sem conexão: ${lobbyError}`
+                  : "Conectando..."}
             </span>
             <Pencil className="h-3 w-3 opacity-0 group-hover:opacity-100" />
           </p>
         </div>
       </button>
-      <IconButton onClick={toggleMic} label={micEnabled ? "Silenciar" : "Ativar microfone"} off={!micEnabled}>
-        {micEnabled ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+      <IconButton
+        onClick={toggleMic}
+        label={micEnabled ? "Silenciar" : "Ativar microfone"}
+        off={!micEnabled}
+      >
+        {micEnabled ? (
+          <Mic className="h-4 w-4" />
+        ) : (
+          <MicOff className="h-4 w-4" />
+        )}
       </IconButton>
-      <IconButton onClick={toggleDeafen} label={deafened ? "Voltar a ouvir" : "Ensurdecer"} off={deafened}>
-        {deafened ? <HeadphoneOff className="h-4 w-4" /> : <Headphones className="h-4 w-4" />}
+      <IconButton
+        onClick={toggleDeafen}
+        label={deafened ? "Voltar a ouvir" : "Ensurdecer"}
+        off={deafened}
+      >
+        {deafened ? (
+          <HeadphoneOff className="h-4 w-4" />
+        ) : (
+          <Headphones className="h-4 w-4" />
+        )}
       </IconButton>
       <IconButton onClick={() => setSettingsOpen(true)} label="Configurações">
         <Settings className="h-4 w-4" />
@@ -457,7 +546,9 @@ function RenameModal({
           autoFocus
           className="rounded-lg border border-border bg-background px-3 py-2 text-foreground outline-none focus:border-primary"
         />
-        <p className="text-xs text-muted">Na call, o nome novo aparece na próxima vez que você entrar.</p>
+        <p className="text-xs text-muted">
+          Na call, o nome novo aparece na próxima vez que você entrar.
+        </p>
         <button
           type="submit"
           disabled={!clean}
@@ -500,11 +591,15 @@ function MemberList() {
   const idle = members.filter((m) => !m.voice);
   return (
     <div className="scroll-hover h-full overflow-y-auto px-2 py-3">
-      {inCall.length > 0 && <MemberGroup title={`Em call — ${inCall.length}`} list={inCall} />}
+      {inCall.length > 0 && (
+        <MemberGroup title={`Em call — ${inCall.length}`} list={inCall} />
+      )}
       <MemberGroup title={`Online — ${idle.length}`} list={idle} />
       {members.length === 0 && (
         <p className="px-2 text-xs text-muted">
-          {error ? `Sem conexão com o servidor (${error}). Tentando de novo...` : "Conectando..."}
+          {error
+            ? `Sem conexão com o servidor (${error}). Tentando de novo...`
+            : "Conectando..."}
         </p>
       )}
     </div>
@@ -517,32 +612,45 @@ function MemberGroup({ title, list }: { title: string; list: Member[] }) {
     <div className="mb-4">
       <SectionTitle>{title}</SectionTitle>
       {list.map((m) => (
-        <div key={m.identity} className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-card-2/60">
-          <div className="relative shrink-0">
-            <Avatar identity={m.identity} size={32} />
-            <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-card bg-secondary" />
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-foreground">
-              {m.name}
-              {m.isLocal && <span className="text-muted"> (você)</span>}
-            </p>
-            {m.voice && (
-              <p className="flex items-center gap-1 truncate text-[11px] text-muted">
-                {m.sharing ? (
-                  <>
-                    <Monitor className="h-3 w-3 text-danger" /> Ao vivo em {voiceName(m.voice)}
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="h-3 w-3" /> {voiceName(m.voice)}
-                  </>
-                )}
-              </p>
-            )}
-          </div>
-        </div>
+        <MemberRow key={m.identity} member={m} />
       ))}
+    </div>
+  );
+}
+
+function MemberRow({ member: m }: { member: Member }) {
+  const { onContextMenu, menu } = useMemberVolumeMenu(m);
+  return (
+    <div
+      onContextMenu={onContextMenu}
+      title={m.isLocal ? undefined : "Botão direito: volume"}
+      className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-card-2/60"
+    >
+      <div className="relative shrink-0">
+        <Avatar identity={m.identity} size={32} />
+        <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-card bg-secondary" />
+      </div>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-foreground">
+          {m.name}
+          {m.isLocal && <span className="text-muted"> (você)</span>}
+        </p>
+        {m.voice && (
+          <p className="flex items-center gap-1 truncate text-[11px] text-muted">
+            {m.sharing ? (
+              <>
+                <Monitor className="h-3 w-3 text-danger" /> Ao vivo em{" "}
+                {voiceName(m.voice)}
+              </>
+            ) : (
+              <>
+                <Volume2 className="h-3 w-3" /> {voiceName(m.voice)}
+              </>
+            )}
+          </p>
+        )}
+      </div>
+      {menu}
     </div>
   );
 }
@@ -594,7 +702,13 @@ function MessageText({ text }: { text: string }) {
     <p className="whitespace-pre-wrap break-words text-[15px] text-foreground">
       {parts.map((part, i) =>
         i % 2 === 1 ? (
-          <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+          <a
+            key={i}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary hover:underline"
+          >
             {part}
           </a>
         ) : (
@@ -607,7 +721,10 @@ function MessageText({ text }: { text: string }) {
 
 function formatTime(ts: number) {
   const d = new Date(ts);
-  const time = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   const today = new Date().toDateString() === d.toDateString();
   return today ? `Hoje às ${time}` : `${d.toLocaleDateString("pt-BR")} ${time}`;
 }
@@ -636,13 +753,18 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
             <div className="mb-2 flex h-16 w-16 items-center justify-center rounded-full bg-card-2">
               <Hash className="h-9 w-9 text-accent" />
             </div>
-            <h2 className="text-2xl font-bold text-accent">Bem-vindo a #{name}</h2>
+            <h2 className="text-2xl font-bold text-accent">
+              Bem-vindo a #{name}
+            </h2>
             <p className="text-sm text-muted">
-              O chat fica só com quem está online. Não tem banco: quando todo mundo sai, ele some.
+              O chat fica só com quem está online. Não tem banco: quando todo
+              mundo sai, ele some.
             </p>
           </div>
         ) : (
-          list.map((m, i) => <MessageRow key={m.id} msg={m} prev={list[i - 1]} />)
+          list.map((m, i) => (
+            <MessageRow key={m.id} msg={m} prev={list[i - 1]} />
+          ))
         )}
         <div ref={endRef} />
       </div>
@@ -673,7 +795,8 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
 }
 
 function MessageRow({ msg, prev }: { msg: ChatMessage; prev?: ChatMessage }) {
-  const grouped = prev && prev.from === msg.from && msg.ts - prev.ts < 5 * 60 * 1000;
+  const grouped =
+    prev && prev.from === msg.from && msg.ts - prev.ts < 5 * 60 * 1000;
   if (grouped) {
     return (
       <div className="pl-14 hover:bg-card-3/20">

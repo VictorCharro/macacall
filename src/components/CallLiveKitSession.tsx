@@ -11,6 +11,7 @@ import {
 } from "@livekit/components-react";
 import { useKrispNoiseFilter } from "@livekit/components-react/krisp";
 import {
+  ConnectionState,
   ParticipantEvent,
   RoomEvent,
   Track,
@@ -20,7 +21,8 @@ import {
   type RoomOptions,
 } from "livekit-client";
 import "@livekit/components-styles";
-import { applySavedVolumes, setDeafenedVolumes } from "@/lib/volumes";
+import { playSound } from "@/lib/sounds";
+import { applySavedVolumes, setDeafenedVolumes, setVolumeRoom } from "@/lib/volumes";
 import { loadDevicePreferences, type DevicePreferences } from "@/lib/devicePreferences";
 
 type ActiveCall = { roomId: string; roomName: string; href: string };
@@ -98,6 +100,7 @@ export default function CallLiveKitSession({
         className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-xl"
       />
       <SmoothScreenShare />
+      <JoinLeaveSounds />
       <CallRoomRef roomRef={roomRef} />
       <NoiseFilter />
       <CallDeviceSync
@@ -287,6 +290,10 @@ const SCREEN_JITTER_MS = 200;
 function SmoothScreenShare() {
   const room = useRoomContext();
   useEffect(() => {
+    setVolumeRoom(room);
+    return () => setVolumeRoom(null);
+  }, [room]);
+  useEffect(() => {
     function apply(track: RemoteTrack, pub: RemoteTrackPublication) {
       if (pub.source !== Track.Source.ScreenShare && pub.source !== Track.Source.ScreenShareAudio) return;
       const receiver = track.receiver as (RTCRtpReceiver & { jitterBufferTarget?: number | null }) | undefined;
@@ -307,6 +314,30 @@ function SmoothScreenShare() {
     room.on(RoomEvent.TrackSubscribed, onSubscribed);
     return () => {
       room.off(RoomEvent.TrackSubscribed, onSubscribed);
+    };
+  }, [room]);
+  return null;
+}
+
+// Som de entrar/sair: você entrando/saindo e outras pessoas na sua call.
+function JoinLeaveSounds() {
+  const room = useRoomContext();
+  useEffect(() => {
+    let joined = room.state === ConnectionState.Connected;
+    const onConnected = () => {
+      if (!joined) playSound("join");
+      joined = true;
+    };
+    const onJoin = () => playSound("join");
+    const onLeave = () => playSound("leave");
+    room.on(RoomEvent.Connected, onConnected);
+    room.on(RoomEvent.ParticipantConnected, onJoin);
+    room.on(RoomEvent.ParticipantDisconnected, onLeave);
+    return () => {
+      room.off(RoomEvent.Connected, onConnected);
+      room.off(RoomEvent.ParticipantConnected, onJoin);
+      room.off(RoomEvent.ParticipantDisconnected, onLeave);
+      if (joined) playSound("leave");
     };
   }, [room]);
   return null;

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal } from "lucide-react";
+import { createPortal } from "react-dom";
+import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell } from "lucide-react";
+import { playSound, setSoundsEnabled, soundsEnabled } from "@/lib/sounds";
 import { ShortcutsTab } from "@/components/ShortcutsTab";
 import { useCall, type DeviceKind } from "@/components/CallProvider";
 import { VIDEO_QUALITY_LABELS, VIDEO_QUALITY_ORDER } from "@/lib/callQuality";
@@ -10,6 +12,20 @@ type DeviceOption = { deviceId: string; label: string };
 
 const SUPPORTS_OUTPUT_SELECTION =
   typeof window !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
+
+function micErrorMessage(e: unknown) {
+  const name = e instanceof Error ? e.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "O Windows ou o navegador bloqueou o microfone. No Windows: Configurações > Privacidade e segurança > Microfone > ligue \"Permitir que aplicativos da área de trabalho acessem o microfone\".";
+  }
+  if (name === "NotReadableError") {
+    return "O microfone está ocupado ou travado por outro programa. Feche o que estiver usando ele e abra as configurações de novo.";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") {
+    return "Nenhum microfone encontrado. Confira se ele está conectado.";
+  }
+  return `Não consegui abrir o microfone pro teste de nível (${name || "erro desconhecido"}). Dá pra escolher os dispositivos abaixo mesmo assim.`;
+}
 
 function VoiceVideoTab() {
   const { devicePreferences, setDevicePreference, videoQuality, setVideoQuality } =
@@ -27,23 +43,35 @@ function VoiceVideoTab() {
   useEffect(() => {
     let cancelled = false;
 
-    async function loadDevices() {
+    async function openMic(): Promise<MediaStream> {
       try {
-        // Labels are blank until permission is granted at least once --
-        // this both unlocks them and doubles as the mic level meter's source.
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: devicePreferences.audioinput
-            ? { deviceId: devicePreferences.audioinput }
-            : true,
+        return await navigator.mediaDevices.getUserMedia({
+          audio: devicePreferences.audioinput ? { deviceId: devicePreferences.audioinput } : true,
           video: false,
         });
+      } catch (e) {
+        // Mic salvo pode ter sumido (fone desplugado): tenta o padrão.
+        if (!devicePreferences.audioinput) throw e;
+        return navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
+    }
+
+    async function loadDevices() {
+      // Labels só aparecem depois da permissão -- e o mesmo stream alimenta
+      // o medidor de nível. Se o mic falhar, a lista aparece mesmo assim.
+      try {
+        const stream = await openMic();
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
         meterStreamRef.current = stream;
         startMeter(stream);
+      } catch (e) {
+        if (!cancelled) setPermissionError(micErrorMessage(e));
+      }
 
+      try {
         const all = await navigator.mediaDevices.enumerateDevices();
         if (cancelled) return;
         setMics(
@@ -62,11 +90,7 @@ function VoiceVideoTab() {
             .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Saída ${i + 1}` })),
         );
       } catch {
-        if (!cancelled) {
-          setPermissionError(
-            "Não consegui acessar o microfone -- verifique a permissão do navegador.",
-          );
-        }
+        // sem lista de dispositivos: fica só o "Padrão do sistema"
       }
     }
 
@@ -127,10 +151,11 @@ function VoiceVideoTab() {
 
   return (
     <>
-        {permissionError ? (
-          <p className="text-sm text-danger">{permissionError}</p>
-        ) : (
-          <div className="flex flex-col gap-5">
+        {permissionError && (
+          <p className="mb-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{permissionError}</p>
+        )}
+        {(
+          <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
             <div>
               <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted">
                 <Mic className="h-3.5 w-3.5" />
@@ -222,7 +247,9 @@ function VoiceVideoTab() {
               </p>
             </div>
 
-            <p className="text-[11px] text-muted">
+            <SoundsToggle />
+
+            <p className="text-[11px] text-muted md:col-span-2">
               Trocar dispositivo aqui aplica na hora se você já estiver numa call, e vale como
               padrão pra próxima vez que entrar em uma.
             </p>
@@ -239,7 +266,11 @@ const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ classN
   { id: "shortcuts", label: "Atalhos", icon: Keyboard },
 ];
 
-/** Configurações do usuário (engrenagem), com abas. */
+/**
+ * Configurações do usuário (engrenagem): modal grande no meio da tela, no
+ * mesmo visual do seletor "Transmitir tela". Vai por portal pro <body> --
+ * renderizado dentro da barra lateral ele ficava preso nela.
+ */
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<SettingsTab>("voice");
 
@@ -251,34 +282,38 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex animate-overlay-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm sm:p-8"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl animate-modal-in"
+        className="relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl animate-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 pb-3 pt-5">
-          <h2 className="text-lg font-black text-accent">Configurações</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="rounded p-1 text-muted transition hover:bg-card-2 hover:text-accent"
-          >
-            <X className="h-4 w-4" />
-          </button>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Fechar"
+          className="absolute right-4 top-4 rounded-md p-1.5 text-muted transition hover:bg-card-2 hover:text-accent"
+        >
+          <X className="h-4 w-4" />
+        </button>
+
+        <div className="flex flex-col items-center px-6 pb-4 pt-6 text-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand.png" alt="" width={44} height={44} className="mb-3 rounded-xl" />
+          <h2 className="text-xl font-black text-accent">Configurações</h2>
+          <p className="mt-1 text-sm text-muted">Microfone, câmera, som e atalhos do MacaCall</p>
         </div>
 
-        <div className="flex gap-1 border-b border-border px-5">
+        <div className="flex gap-6 border-b border-border px-6">
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold transition ${
+              className={`-mb-px flex items-center gap-2 border-b-2 pb-3 text-sm font-semibold transition ${
                 tab === t.id
                   ? "border-primary text-accent"
                   : "border-transparent text-muted hover:text-accent"
@@ -290,10 +325,50 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
           ))}
         </div>
 
-        <div className="scroll-hover min-h-0 flex-1 overflow-y-auto p-5">
+        <div className="scroll-hover min-h-0 flex-1 overflow-y-auto px-6 py-5">
           {tab === "voice" ? <VoiceVideoTab /> : <ShortcutsTab />}
         </div>
+
+        <div className="flex items-center justify-between gap-3 border-t border-border bg-card-2/40 px-6 py-4">
+          <p className="text-xs text-muted">Tudo é salvo na hora.</p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg bg-primary px-6 py-2.5 text-sm font-bold text-primary-foreground transition hover:brightness-110"
+          >
+            Pronto
+          </button>
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
+  );
+}
+
+function SoundsToggle() {
+  const [on, setOn] = useState(() => soundsEnabled());
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        const next = !on;
+        setOn(next);
+        setSoundsEnabled(next);
+        if (next) playSound("join");
+      }}
+      className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2.5 text-left text-sm text-foreground transition hover:border-secondary/60 md:col-span-2"
+    >
+      <span className="flex items-center gap-2">
+        <Bell className="h-4 w-4 text-muted" />
+        Sons de entrar, sair, mutar e ensurdecer
+      </span>
+      <span
+        className={`relative h-5 w-9 shrink-0 rounded-full transition ${on ? "bg-secondary" : "bg-card-3"}`}
+      >
+        <span
+          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${on ? "left-[18px]" : "left-0.5"}`}
+        />
+      </span>
+    </button>
   );
 }

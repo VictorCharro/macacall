@@ -175,6 +175,16 @@ do app** -- o resto é secundário.
     `useLobby().avatarSeeds` mapeia identity → semente pra lista, chat e call.
   - **Configurações (engrenagem)** = `SettingsModal` com abas: "Voz e vídeo"
     (o conteúdo antigo) e "Atalhos" (`ShortcutsTab`).
+  - `SettingsModal` vai por `createPortal` pro `<body>`: renderizado dentro
+    da barra lateral ele ficava preso nela. Se o mic falhar no teste de nível
+    (permissão do Windows, mic ocupado), mostra o motivo e mantém os controles.
+  - **Sons** (`src/lib/sounds.ts`, Web Audio sintetizado, sem arquivos):
+    entrar/sair (`JoinLeaveSounds` em `CallLiveKitSession`), mutar e
+    ensurdecer (`MuteSounds`). Liga/desliga em Voz e vídeo (`macacall-sounds`).
+  - **Volume na lista de membros**: botão direito na pessoa (lista da direita
+    ou embaixo do canal de voz) → `MemberVolumeMenu`. Mesmo armazenamento do
+    tile (`saveVolume(identity, ...)` + `useSavedVolume`), aplica na hora se
+    a pessoa estiver na sua call (`setVolumeRoom`).
   - **Atalhos** (`src/lib/shortcuts.ts` + `ShortcutHandler`): mutar mic e
     ensurdecer, padrão Ctrl+Shift+M / Ctrl+Shift+D, formato accelerator do
     Electron. No desktop viram `globalShortcut` (IPC `shortcuts-set`, evento
