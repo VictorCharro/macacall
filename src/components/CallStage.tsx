@@ -260,7 +260,7 @@ export function CallInterface({
             <span>AO VIVO</span>
           </div>
           <div className="flex min-w-0 items-center gap-2 text-sm font-bold text-accent">
-            <span className="truncate">🌴 {channelName}</span>
+            <span className="truncate">{channelName}</span>
             <span className="shrink-0 text-xs font-normal text-muted">
               ({participants.length}{" "}
               {participants.length === 1 ? "macaco conectado" : "macacos conectados"})

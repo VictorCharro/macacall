@@ -60,7 +60,7 @@ function NameGate({ onDone }: { onDone: (name: string) => void }) {
   const clean = cleanDisplayName(value);
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6 px-6 py-10 text-center">
-      <span className="text-7xl">🐵</span>
+      <Image src="/brand.png" alt="" width={96} height={96} className="rounded-3xl" priority />
       <h1 className="text-4xl font-bold text-accent sm:text-5xl">MacaCall</h1>
       <p className="max-w-md text-lg text-muted">
         Voz, chat e tela compartilhada em alta qualidade pro bando. Sem conta: só o nome.
@@ -90,7 +90,7 @@ function NameGate({ onDone }: { onDone: (name: string) => void }) {
           disabled={!clean}
           className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:brightness-95 disabled:opacity-50"
         >
-          Entrar 🍌
+          Entrar
         </button>
       </form>
     </main>

@@ -13,7 +13,8 @@ export default function GlobalError({
   return (
     <html lang="pt-BR">
       <body className="flex min-h-screen flex-col items-center justify-center gap-6 bg-white px-6 text-center text-black">
-        <span className="text-7xl">🙈</span>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand.png" alt="" width={80} height={80} className="rounded-3xl" />
         <h1 className="text-3xl font-bold sm:text-4xl">Vish, deu ruim</h1>
         <p className="max-w-md text-lg text-neutral-600">
           Algo quebrou aqui do nosso lado. Tenta de novo -- se continuar, é

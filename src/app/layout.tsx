@@ -11,7 +11,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "MacaCall 🐵",
+  title: "MacaCall",
   description: "Chame o bando pra caçar banana em call de voz, vídeo e tela",
 };
 
