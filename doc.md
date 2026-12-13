@@ -117,8 +117,10 @@ do app** -- o resto é secundário.
     descendo sozinho; simulcast + `adaptiveStream` atendem quem tem internet
     pior.
   - **Perfil decide contentHint + codec + degradationPreference**: Texto =
-    `text` + VP8 + `maintain-resolution`; Equilibrado = `detail` + VP8 +
-    `maintain-resolution`; Movimento = `motion` + **H264** +
+    `text` + VP8 + `maintain-resolution`; Equilibrado (padrão) = `detail` +
+    **H264** + degradação `balanced` (antes VP8 + `maintain-resolution`, que
+    engasgava pra todo mundo ao mesmo tempo quando a CPU/encoder de quem
+    transmitia apertava); Movimento = `motion` + **H264** +
     `maintain-framerate` (encoder de hardware na maioria dos PCs, sobra CPU
     pro jogo). **Não usar AV1/VP9 na tela**: o `livekit-client` força
     `contentHint = "motion"` + `L1T3` em codec SVC na tela (workaround de bug
@@ -159,6 +161,12 @@ do app** -- o resto é secundário.
     >100% salvo derrubava o app inteiro (tela "Vish, deu ruim") quando
     alguém entrava/saía. Pra passar de 100% teria que ligar `webAudioMix`.
   - Tela de erro mostra o nome/mensagem do erro e copia a pilha.
+  - **Volume até 200%**: a sala usa `webAudioMix: true` (`callQuality.ts`),
+    então o volume vira um GainNode; `<StartAudio>` aparece se o navegador
+    bloquear o som. `MAX_VOLUME = 2` em `volumes.ts`.
+  - **Buffer na transmissão**: `SmoothScreenShare` põe `jitterBufferTarget`
+    = 200 ms nos receivers de tela e áudio da tela (voz fica sem atraso).
+  - Tela cheia: cursor, nome e controles somem depois de 2s parado.
   - Botões "Link" (topo) e "grade" (call) foram removidos a pedido; clicar
     no tile em destaque volta pra grade.
 

@@ -4,12 +4,21 @@ import { useEffect, useRef } from "react";
 import {
   LiveKitRoom,
   RoomAudioRenderer,
+  StartAudio,
   useLocalParticipant,
   useRemoteParticipants,
   useRoomContext,
 } from "@livekit/components-react";
 import { useKrispNoiseFilter } from "@livekit/components-react/krisp";
-import { ParticipantEvent, Track, type Room, type RoomOptions } from "livekit-client";
+import {
+  ParticipantEvent,
+  RoomEvent,
+  Track,
+  type RemoteTrack,
+  type RemoteTrackPublication,
+  type Room,
+  type RoomOptions,
+} from "livekit-client";
 import "@livekit/components-styles";
 import { applySavedVolumes, setDeafenedVolumes } from "@/lib/volumes";
 import { loadDevicePreferences, type DevicePreferences } from "@/lib/devicePreferences";
@@ -83,6 +92,12 @@ export default function CallLiveKitSession({
       onDisconnected={leaveCall}
     >
       <RoomAudioRenderer />
+      {/* Só aparece se o navegador bloquear o som (autoplay). */}
+      <StartAudio
+        label="Clique pra ativar o som da call"
+        className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-xl"
+      />
+      <SmoothScreenShare />
       <CallRoomRef roomRef={roomRef} />
       <NoiseFilter />
       <CallDeviceSync
@@ -259,5 +274,40 @@ function CallRoomRef({ roomRef }: { roomRef: React.MutableRefObject<Room | null>
     };
   }, [room, roomRef]);
 
+  return null;
+}
+
+// Transmissão mais lisa, tipo Discord: pede pro navegador segurar um pouco
+// mais de buffer (~200 ms) no vídeo e no áudio da tela de quem assiste.
+// Absorve a oscilação da rede (jitter) em vez de mostrar engasgo; voz da
+// call não entra, pra conversa continuar sem atraso. Navegador sem
+// jitterBufferTarget (Chrome < 124) simplesmente ignora.
+const SCREEN_JITTER_MS = 200;
+
+function SmoothScreenShare() {
+  const room = useRoomContext();
+  useEffect(() => {
+    function apply(track: RemoteTrack, pub: RemoteTrackPublication) {
+      if (pub.source !== Track.Source.ScreenShare && pub.source !== Track.Source.ScreenShareAudio) return;
+      const receiver = track.receiver as (RTCRtpReceiver & { jitterBufferTarget?: number | null }) | undefined;
+      if (receiver && "jitterBufferTarget" in receiver) {
+        try {
+          receiver.jitterBufferTarget = SCREEN_JITTER_MS;
+        } catch {
+          // valor fora do aceito pelo navegador: fica o padrão
+        }
+      }
+    }
+    room.remoteParticipants.forEach((p) =>
+      p.trackPublications.forEach((pub) => {
+        if (pub.track) apply(pub.track, pub);
+      }),
+    );
+    const onSubscribed = (track: RemoteTrack, pub: RemoteTrackPublication) => apply(track, pub);
+    room.on(RoomEvent.TrackSubscribed, onSubscribed);
+    return () => {
+      room.off(RoomEvent.TrackSubscribed, onSubscribed);
+    };
+  }, [room]);
   return null;
 }

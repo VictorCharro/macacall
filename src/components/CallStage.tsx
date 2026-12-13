@@ -500,6 +500,10 @@ function Tile({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
+  // Tela cheia: cursor e controles somem depois de 2s com o mouse parado
+  // (voltam ao mexer), igual player de vídeo.
+  const [idle, setIdle] = useState(false);
+  const hideChrome = isFullscreen && idle;
   const { isMuted } = useTrackMutedIndicator({
     participant,
     source: Track.Source.Microphone,
@@ -533,8 +537,27 @@ function Tile({
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, [allowFullscreen]);
 
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const el = containerRef.current;
+    let timer = window.setTimeout(() => setIdle(true), 2000);
+    function wake() {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), 2000);
+    }
+    el?.addEventListener("mousemove", wake);
+    el?.addEventListener("mousedown", wake);
+    return () => {
+      window.clearTimeout(timer);
+      el?.removeEventListener("mousemove", wake);
+      el?.removeEventListener("mousedown", wake);
+    };
+  }, [isFullscreen]);
+
   function toggleFullscreen(e: React.MouseEvent) {
     e.stopPropagation();
+    setIdle(false);
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     } else {
@@ -566,7 +589,7 @@ function Tile({
             : "border-border"
       } ${onFocus ? "cursor-pointer hover:border-secondary/60" : ""} ${
         isFullscreen ? "!aspect-auto !h-screen !w-screen !max-h-none !rounded-none !border-0" : ""
-      }`}
+      } ${hideChrome ? "cursor-none" : ""}`}
     >
       {trackRef ? (
         <VideoTrack
@@ -599,7 +622,11 @@ function Tile({
         </div>
       )}
 
-      <span className="absolute bottom-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border border-white/10 bg-black/60 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
+      <span
+        className={`absolute bottom-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border border-white/10 bg-black/60 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur transition-opacity duration-300 ${
+          hideChrome ? "opacity-0" : ""
+        }`}
+      >
         {isScreenShare && <Monitor className="h-3.5 w-3.5 shrink-0 text-primary" />}
         <span className="truncate">
           {isScreenShare ? `Tela de ${name}` : name}
@@ -631,7 +658,9 @@ function Tile({
 
       {trackRef && size !== "thumb" && (
         <div
-          className="absolute right-3 top-3 z-20 flex items-center gap-2"
+          className={`absolute right-3 top-3 z-20 flex items-center gap-2 transition-opacity duration-300 ${
+            hideChrome ? "pointer-events-none opacity-0" : ""
+          }`}
           onClick={(e) => e.stopPropagation()}
         >
           {isScreenShare && (
@@ -780,6 +809,7 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
       let height = 0;
       let fps = 0;
       let reason: string | null = null;
+      let loss: string | null = null;
 
       if (track instanceof LocalVideoTrack) {
         const layers = await track.getSenderStats();
@@ -805,6 +835,14 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
             fps = Math.round(((stats.framesDecoded - prevFrames.frames) * 1000) / (now - prevFrames.at));
           }
           prevFrames = { frames: stats.framesDecoded, at: now };
+          // Perda de pacotes do lado de quem assiste (acumulada): acima de
+          // ~2% é a internet de quem assiste (ou do caminho) engasgando.
+          const lost = stats.packetsLost ?? 0;
+          const got = stats.packetsReceived ?? 0;
+          if (lost > 0 && got > 0) {
+            const pct = (lost * 100) / (lost + got);
+            if (pct >= 0.5) loss = `perda ${pct.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+          }
         }
       }
 
@@ -817,6 +855,7 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
         `${fps} fps`,
         `${mbps} Mbps`,
         codec ?? null,
+        loss,
       ].filter(Boolean);
       setText(parts.join(" · "));
       setLimit(reason);

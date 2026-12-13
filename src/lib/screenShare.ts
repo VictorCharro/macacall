@@ -98,7 +98,11 @@ const PROFILE_ENCODING: Record<
   }
 > = {
   text: { contentHint: "text", codec: "vp8", degradation: "maintain-resolution" },
-  balanced: { contentHint: "detail", codec: "vp8", degradation: "maintain-resolution" },
+  // Equilibrado (o padrão) é o que o Discord faz: H264 (encoder de hardware
+  // na maioria dos PCs, sobra CPU) e degradação "balanced" -- quando a rede
+  // ou a CPU apertam, desce um pouco a resolução E o fps em vez de congelar
+  // a imagem esperando o quadro nítido (era a causa das engasgadas).
+  balanced: { contentHint: "detail", codec: "h264", degradation: "balanced" },
   motion: { contentHint: "motion", codec: "h264", degradation: "maintain-framerate" },
 };
 

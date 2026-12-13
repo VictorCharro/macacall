@@ -107,6 +107,9 @@ export function buildRoomOptions(quality: VideoQuality): RoomOptions {
   return {
     adaptiveStream: true,
     dynacast: true,
+    // Áudio de quem fala/transmite passa por um GainNode (Web Audio) em vez
+    // do <audio>.volume, que trava em 100%: é o que deixa subir até 200%.
+    webAudioMix: true,
     videoCaptureDefaults: {
       resolution: preset.camera.resolution,
     },

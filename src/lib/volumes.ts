@@ -23,10 +23,12 @@ function keyOf(identity: string, source: VolumeSource) {
   return `${identity}:${source === Track.Source.ScreenShareAudio ? "tela" : "voz"}`;
 }
 
-// Máximo 1 (100%): sem o webAudioMix do LiveKit o volume vai direto no
-// <audio>.volume, que lança IndexSizeError acima de 1 -- era isso que
-// derrubava o app quando alguém entrava/saía com um volume em >100% salvo.
-export const MAX_VOLUME = 1;
+// Até 200%, igual ao Discord. Só funciona porque a sala usa webAudioMix
+// (callQuality.ts): sem ele o LiveKit põe o volume direto no <audio>.volume,
+// que lança IndexSizeError acima de 1 -- era isso que derrubava o app quando
+// alguém entrava/saía com um volume em >100% salvo. Por isso o try/catch em
+// safeSetVolume continua aqui.
+export const MAX_VOLUME = 2;
 
 function clamp(v: number) {
   return Math.min(MAX_VOLUME, Math.max(0, v));
