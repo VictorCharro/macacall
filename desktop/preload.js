@@ -21,6 +21,14 @@ contextBridge.exposeInMainWorld("macacallDesktop", {
       return () => ipcRenderer.removeListener("activity-game", listener);
     },
   },
+  // Nome e ícone da tela/janela escolhida no seletor (painel de transmissão).
+  shareSource: {
+    onPicked: (callback) => {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on("share-source-picked", listener);
+      return () => ipcRenderer.removeListener("share-source-picked", listener);
+    },
+  },
   // Traz a janela pra frente (clique na notificação de menção).
   focusWindow: () => ipcRenderer.send("focus-main-window"),
   // Overlay por cima do jogo (ver "Overlay" em main.js).

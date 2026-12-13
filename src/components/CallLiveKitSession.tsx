@@ -27,7 +27,7 @@ import { useLobby } from "@/components/LobbyProvider";
 import { OverlaySync } from "@/components/OverlaySync";
 import { SpeakingTracker } from "@/components/SpeakingTracker";
 import { usePingMs } from "@/components/PingIndicator";
-import { isWatching, onWatchingChange } from "@/lib/watching";
+import { isWatching, onWatchingChange, screenWatchKey } from "@/lib/watching";
 import { noiseFilterEnabled, onNoiseFilterChange } from "@/lib/noiseFilter";
 import { applySavedVolumes, setDeafenedVolumes, setVolumeRoom } from "@/lib/volumes";
 import { loadDevicePreferences, type DevicePreferences } from "@/lib/devicePreferences";
@@ -365,9 +365,11 @@ function ScreenWatchManager() {
   useEffect(() => {
     function sync() {
       room.remoteParticipants.forEach((p) => {
-        const want = isWatching(p.identity);
         p.trackPublications.forEach((pub) => {
           if (pub.source !== Track.Source.ScreenShare && pub.source !== Track.Source.ScreenShareAudio) return;
+          const key =
+            pub.source === Track.Source.ScreenShare ? screenWatchKey(p.identity, pub.trackName) : p.identity;
+          const want = isWatching(key);
           if (pub.isDesired !== want) pub.setSubscribed(want);
         });
       });

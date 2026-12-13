@@ -48,11 +48,23 @@ import { useLobby } from "@/components/LobbyProvider";
 import { SignalBars } from "@/components/PingIndicator";
 import { ContextMenuPortal } from "@/components/ContextMenuPortal";
 import { GoLivePanel } from "@/components/GoLivePanel";
-import { applyScreenShareLive, startScreenShare, type ShareSettings } from "@/lib/screenShare";
+import {
+  applyScreenShareLive,
+  startScreenShare,
+  stopAllScreens,
+  type ShareSettings,
+} from "@/lib/screenShare";
 import { avatarUrl } from "@/lib/avatar";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
 import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
-import { isOwnWatched, isWatching, setOwnWatched, setWatching, useIsWatching } from "@/lib/watching";
+import {
+  isOwnWatched,
+  isWatching,
+  screenWatchKey,
+  setOwnWatched,
+  setWatching,
+  useIsWatching,
+} from "@/lib/watching";
 
 type StageItem = {
   key: string;
@@ -119,7 +131,11 @@ export function CallInterface({
   const [stripHidden, setStripHidden] = useStoredFlag("macacall-hide-strip");
   const allStageItems: StageItem[] = [
     ...videoTracks.map((t) => ({
-      key: `${t.participant.identity}:${t.source}`,
+      // Com 2 telas da mesma pessoa, o nome da faixa separa as duas.
+      key:
+        t.source === Track.Source.ScreenShare
+          ? `${t.participant.identity}:${t.source}:${t.publication?.trackName === "screen-2" ? 2 : 1}`
+          : `${t.participant.identity}:${t.source}`,
       trackRef: t,
       participant: t.participant,
     })),
@@ -146,7 +162,9 @@ export function CallInterface({
   const screenShareItem = stageItems.find(
     (i) =>
       i.trackRef?.source === Track.Source.ScreenShare &&
-      (i.participant.isLocal ? isOwnWatched() : isWatching(i.participant.identity)),
+      (i.participant.isLocal
+        ? isOwnWatched()
+        : isWatching(screenWatchKey(i.participant.identity, i.trackRef.publication?.trackName))),
   );
   const spotlightKey = forceGrid
     ? null
@@ -199,7 +217,7 @@ export function CallInterface({
   function handleScreenButton() {
     if (isScreenShareEnabled) {
       setGoLiveOpen(false);
-      localParticipant.setScreenShareEnabled(false).catch(() => {});
+      void stopAllScreens(localParticipant);
     } else {
       setShareError(null);
       setGoLiveOpen((v) => !v);
@@ -498,7 +516,10 @@ function Tile({
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
   const { avatarSeeds, pings } = useLobby();
   const small = (size === "thumb" || compact) && !isFullscreen;
-  const watchedOther = useIsWatching(participant.identity);
+  const watchKey = isScreenShare
+    ? screenWatchKey(participant.identity, trackRef?.publication?.trackName)
+    : participant.identity;
+  const watchedOther = useIsWatching(watchKey);
   const watched = participant.isLocal ? isOwnWatched() : watchedOther;
   // Tela que você não está assistindo (de outra pessoa, ou a sua escondida):
   // só prévia com o botão de assistir.
@@ -613,7 +634,7 @@ function Tile({
               onClick={(e) => {
                 e.stopPropagation();
                 if (participant.isLocal) setOwnWatched(true);
-                else setWatching(participant.identity, true);
+                else setWatching(watchKey, true);
               }}
               className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-bold text-white shadow-lg transition hover:brightness-110"
             >
@@ -668,7 +689,11 @@ function Tile({
       >
         {isScreenShare && <Monitor className="h-3.5 w-3.5 shrink-0 text-primary" />}
         <span className="truncate">
-          {isScreenShare ? `Tela de ${name}` : name}
+          {isScreenShare
+            ? trackRef?.publication?.trackName === "screen-2"
+              ? `Tela 2 de ${name}`
+              : `Tela de ${name}`
+            : name}
         </span>
         {!isScreenShare &&
           (isMuted ? (
@@ -711,7 +736,7 @@ function Tile({
               onClick={() => {
                 if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
                 if (participant.isLocal) setOwnWatched(false);
-                else setWatching(participant.identity, false);
+                else setWatching(watchKey, false);
               }}
               title={participant.isLocal ? "Esconder minha transmissão (só pra você)" : "Parar de assistir"}
               aria-label="Parar de assistir"

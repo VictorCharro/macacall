@@ -95,6 +95,19 @@ if (!gotSingleInstanceLock) {
           callback({});
           return;
         }
+        // Nome/ícone do que foi escolhido, pro painel de transmissão do site.
+        try {
+          const icon = choice.source.appIcon && !choice.source.appIcon.isEmpty()
+            ? choice.source.appIcon.resize({ width: 32, height: 32 }).toDataURL()
+            : null;
+          mainWindow?.webContents.send("share-source-picked", {
+            name: choice.source.name,
+            icon,
+            kind: choice.source.id.startsWith("screen:") ? "screen" : "window",
+          });
+        } catch {
+          // sem nome: o site mostra "Tela 1"
+        }
         if (canCaptureAppAudio()) {
           // Áudio vem do nosso helper nativo (só os apps escolhidos, nunca o
           // próprio MacaCall), não do loopback do Electron -- o site pede

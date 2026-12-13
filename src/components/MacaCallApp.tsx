@@ -42,6 +42,7 @@ import { MuteSounds } from "@/components/MuteSounds";
 import { useMemberVolumeMenu } from "@/components/MemberVolumeMenu";
 import { ChatAttachment } from "@/components/ChatAttachment";
 import { ActivitySync } from "@/components/ActivitySync";
+import { CallQuickButtons, ShareStatus } from "@/components/SharePanel";
 import { ATTACHMENT_MAX_BYTES, formatSize } from "@/lib/attachments";
 import { Modal } from "@/components/Modal";
 import { PingIndicator, SignalBars } from "@/components/PingIndicator";
@@ -438,6 +439,8 @@ function VoiceConnectedBar() {
   const { setActiveChannel } = useLobby();
   if (!activeCall && !error) return null;
   return (
+    <>
+    {connected && <ShareStatus />}
     <div className="flex items-center gap-2 border-t border-border-soft bg-card-3/60 px-3 py-2">
       <button
         type="button"
@@ -473,6 +476,8 @@ function VoiceConnectedBar() {
         </button>
       )}
     </div>
+    {connected && <CallQuickButtons />}
+    </>
   );
 }
 

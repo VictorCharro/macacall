@@ -114,6 +114,24 @@ do app** -- o resto é secundário.
 
 ## Voz e tela (LiveKit)
 
+- **Duas telas por pessoa** (`lib/screenShare.ts`): a principal vem do
+  `setScreenShareEnabled` (leva o áudio da transmissão); a segunda é
+  publicada à mão com nome `screen-2`, só vídeo, mesmas configurações. Como
+  `getTrackPublication(ScreenShare)` devolve só a primeira, tudo procura por
+  nome (`primaryScreenPub`/`secondScreenPub`); nunca usar
+  `setScreenShareEnabled(false)` (pode parar a errada): `stopAllScreens`.
+  Parar a principal com a segunda rolando promove a segunda (republica).
+  Assistir é por tela: chave `identity` (principal + áudio) ou
+  `identity#2` (`screenWatchKey`). Cada tela custa um encode a mais no PC de
+  quem transmite.
+- **Painel de transmissão** (`SharePanel.tsx`, no canto inferior esquerdo,
+  em volta do "Voz conectada"): telas ao vivo com nome/ícone da janela (o
+  desktop manda `share-source-picked` ao escolher no seletor), botões
+  Câmera e Transmitir; com transmissão, menu Parar / Alterar (troca a fonte
+  na mesma faixa com `replaceTrack`) / Transmitir outra tela / Qualidade
+  (aplica ao vivo nas duas) / Compartilhar áudio (muta/desmuta; no desktop
+  liga mesmo se começou sem).
+
 - **Quem está falando** (`lib/speaking.ts` + `SpeakingTracker.tsx`): dentro da call, mede o áudio de cada um (`useFastSpeaking`) e guarda num store global. A barra lateral (lista do canal de voz), o painel do usuário (`Avatar ring`) e o overlay leem dele. Só dá pra saber de quem está na mesma call que você.
 
 - `CallProvider` (estado da call, `joinCall`/`leaveCall`, mic, ensurdecer,

@@ -196,6 +196,78 @@ export function buildScreenShareOptions(settings: ShareSettings): {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Duas telas ao mesmo tempo: a "principal" (nome qualquer, vem do
+// setScreenShareEnabled, leva o áudio da transmissão) e a segunda, publicada
+// à mão com o nome SECOND_SCREEN_NAME, só vídeo. Cada uma é uma faixa
+// separada (quadro e botão de assistir próprios). Como o LiveKit acha "a"
+// tela por getTrackPublication(ScreenShare) -- que devolve só a primeira --,
+// aqui tudo procura pelo nome.
+// ---------------------------------------------------------------------------
+export const SECOND_SCREEN_NAME = "screen-2";
+
+export function isSecondScreenName(name: string | undefined) {
+  return name === SECOND_SCREEN_NAME;
+}
+
+export function primaryScreenPub(lp: LocalParticipant): LocalTrackPublication | undefined {
+  for (const pub of lp.trackPublications.values()) {
+    if (pub.source === Track.Source.ScreenShare && !isSecondScreenName(pub.trackName)) return pub;
+  }
+  return undefined;
+}
+
+export function secondScreenPub(lp: LocalParticipant): LocalTrackPublication | undefined {
+  for (const pub of lp.trackPublications.values()) {
+    if (pub.source === Track.Source.ScreenShare && isSecondScreenName(pub.trackName)) return pub;
+  }
+  return undefined;
+}
+
+// Nome do que está sendo transmitido (janela/tela escolhida no seletor do
+// desktop). No navegador não tem como saber: fica "Tela 1"/"Tela 2".
+type ScreenLabel = { name: string; icon: string | null };
+const labels = new Map<1 | 2, ScreenLabel>();
+const labelListeners = new Set<() => void>();
+let lastPicked: ScreenLabel | null = null;
+
+if (typeof window !== "undefined") {
+  const api = (
+    window as unknown as {
+      macacallDesktop?: { shareSource?: { onPicked: (cb: (s: ScreenLabel) => void) => void } };
+    }
+  ).macacallDesktop?.shareSource;
+  api?.onPicked((src) => {
+    lastPicked = {
+      name: String(src?.name ?? "").slice(0, 80),
+      icon: typeof src?.icon === "string" && src.icon.startsWith("data:image/") ? src.icon : null,
+    };
+  });
+}
+
+function setLabel(slot: 1 | 2, label: ScreenLabel | null) {
+  if (label) labels.set(slot, label);
+  else labels.delete(slot);
+  labelListeners.forEach((l) => l());
+}
+
+function takePicked(): ScreenLabel | null {
+  const p = lastPicked;
+  lastPicked = null;
+  return p && p.name ? p : null;
+}
+
+export function screenLabel(slot: 1 | 2): ScreenLabel {
+  return labels.get(slot) ?? { name: slot === 1 ? "Tela 1" : "Tela 2", icon: null };
+}
+
+export function onScreenLabelsChange(cb: () => void) {
+  labelListeners.add(cb);
+  return () => {
+    labelListeners.delete(cb);
+  };
+}
+
 let desktopAudio: DesktopAudioCapture | null = null;
 let republishing = false;
 
@@ -208,7 +280,31 @@ function stopDesktopAudio(lp: LocalParticipant) {
   if (pub?.track) lp.unpublishTrack(pub.track).catch(() => {});
 }
 
+// Parou a tela principal (botão, "parar de compartilhar" do Windows, saiu da
+// call): para a segunda e o áudio junto.
+function watchPrimaryEnd(lp: LocalParticipant) {
+  const onUnpublished = (pub: LocalTrackPublication) => {
+    if (pub.source !== Track.Source.ScreenShare || isSecondScreenName(pub.trackName) || republishing) return;
+    lp.off(ParticipantEvent.LocalTrackUnpublished, onUnpublished);
+    stopDesktopAudio(lp);
+    const second = secondScreenPub(lp);
+    if (second?.track) lp.unpublishTrack(second.track).catch(() => {});
+    setLabel(1, null);
+    setLabel(2, null);
+  };
+  lp.on(ParticipantEvent.LocalTrackUnpublished, onUnpublished);
+}
+
 export async function startScreenShare(lp: LocalParticipant, settings: ShareSettings) {
+  lastPicked = null;
+  await startPrimary(lp, settings);
+  if (primaryScreenPub(lp)) {
+    setLabel(1, takePicked());
+    watchPrimaryEnd(lp);
+  }
+}
+
+async function startPrimary(lp: LocalParticipant, settings: ShareSettings) {
   const { capture, publish } = buildScreenShareOptions(settings);
 
   // App desktop no Windows: o áudio vem do helper nativo (só os apps marcados
@@ -230,15 +326,6 @@ export async function startScreenShare(lp: LocalParticipant, settings: ShareSett
     desktopAudio = audio;
     const track = new LocalAudioTrack(audio.track, undefined, false);
     await lp.publishTrack(track, { ...publish, source: Track.Source.ScreenShareAudio });
-
-    // Parou a tela (botão, "parar de compartilhar" do Windows, saiu da
-    // call): para a captura de áudio junto.
-    const onUnpublished = (pub: LocalTrackPublication) => {
-      if (pub.source !== Track.Source.ScreenShare || republishing) return;
-      lp.off(ParticipantEvent.LocalTrackUnpublished, onUnpublished);
-      stopDesktopAudio(lp);
-    };
-    lp.on(ParticipantEvent.LocalTrackUnpublished, onUnpublished);
     return;
   }
 
@@ -254,27 +341,170 @@ export async function startScreenShare(lp: LocalParticipant, settings: ShareSett
  * áudio do PC só vale pra próxima transmissão (precisa de captura nova).
  */
 export async function applyScreenShareLive(lp: LocalParticipant, settings: ShareSettings) {
-  const pub = lp.getTrackPublication(Track.Source.ScreenShare);
-  const track = pub?.videoTrack as LocalVideoTrack | undefined;
-  if (!track) return;
-
+  const pubs = [primaryScreenPub(lp), secondScreenPub(lp)].filter(Boolean) as LocalTrackPublication[];
+  if (pubs.length === 0) return;
   const { capture, publish } = buildScreenShareOptions(settings);
   const dims = DIMENSIONS[settings.resolution];
 
-  await track.mediaStreamTrack
-    .applyConstraints({
-      width: { ideal: dims.width },
-      height: { ideal: dims.height },
-      frameRate: settings.fps,
-    })
-    .catch(() => {});
-  if (capture.contentHint) track.mediaStreamTrack.contentHint = capture.contentHint;
-
   republishing = true;
   try {
-    await lp.unpublishTrack(track, false);
-    await lp.publishTrack(track, { ...publish, source: Track.Source.ScreenShare });
+    for (const pub of pubs) {
+      const track = pub.videoTrack as LocalVideoTrack | undefined;
+      if (!track) continue;
+      const name = pub.trackName;
+      await track.mediaStreamTrack
+        .applyConstraints({
+          width: { ideal: dims.width },
+          height: { ideal: dims.height },
+          frameRate: settings.fps,
+        })
+        .catch(() => {});
+      if (capture.contentHint) track.mediaStreamTrack.contentHint = capture.contentHint;
+      await lp.unpublishTrack(track, false);
+      await lp.publishTrack(track, { ...publish, name, source: Track.Source.ScreenShare });
+    }
   } finally {
     republishing = false;
   }
+}
+
+/** Segunda tela (só vídeo), com as mesmas configurações da primeira. */
+export async function startSecondScreen(lp: LocalParticipant, settings: ShareSettings) {
+  if (!primaryScreenPub(lp) || secondScreenPub(lp)) return;
+  const { capture, publish } = buildScreenShareOptions(settings);
+  lastPicked = null;
+  const tracks = await lp.createScreenTracks({ ...capture, audio: false });
+  const video = tracks.find((t) => t.kind === Track.Kind.Video) as LocalVideoTrack | undefined;
+  tracks.filter((t) => t !== video).forEach((t) => t.stop());
+  if (!video) return;
+  // A principal pode ter parado enquanto o seletor estava aberto.
+  if (!primaryScreenPub(lp)) {
+    video.stop();
+    return;
+  }
+  await lp.publishTrack(video, { ...publish, name: SECOND_SCREEN_NAME, source: Track.Source.ScreenShare });
+  setLabel(2, takePicked());
+  video.mediaStreamTrack.addEventListener("ended", () => setLabel(2, null));
+}
+
+export async function stopSecondScreen(lp: LocalParticipant) {
+  const pub = secondScreenPub(lp);
+  if (pub?.track) await lp.unpublishTrack(pub.track).catch(() => {});
+  setLabel(2, null);
+}
+
+/** Para tudo: as duas telas e o áudio da transmissão. */
+export async function stopAllScreens(lp: LocalParticipant) {
+  await stopSecondScreen(lp);
+  const pub = primaryScreenPub(lp);
+  if (pub?.track) await lp.unpublishTrack(pub.track).catch(() => {});
+  stopDesktopAudio(lp);
+  const audioPub = lp.getTrackPublication(Track.Source.ScreenShareAudio);
+  if (audioPub?.track) await lp.unpublishTrack(audioPub.track).catch(() => {});
+  setLabel(1, null);
+  setLabel(2, null);
+}
+
+/**
+ * Para uma tela só. Parar a principal com a segunda rolando: a segunda vira
+ * a principal (republica com outro nome, ~1s de transição pra quem vê) e o
+ * áudio continua.
+ */
+export async function stopScreen(lp: LocalParticipant, slot: 1 | 2, settings: ShareSettings) {
+  if (slot === 2) return stopSecondScreen(lp);
+  const second = secondScreenPub(lp);
+  if (!second?.track) return stopAllScreens(lp);
+  const primary = primaryScreenPub(lp);
+  const { publish } = buildScreenShareOptions(settings);
+  const secondTrack = second.track as LocalVideoTrack;
+  republishing = true;
+  try {
+    if (primary?.track) await lp.unpublishTrack(primary.track).catch(() => {});
+    await lp.unpublishTrack(secondTrack, false);
+    await lp.publishTrack(secondTrack, { ...publish, name: "screen", source: Track.Source.ScreenShare });
+  } finally {
+    republishing = false;
+  }
+  setLabel(1, labels.get(2) ?? null);
+  setLabel(2, null);
+}
+
+/**
+ * Troca o que está sendo transmitido sem parar: abre o seletor de novo e
+ * troca a imagem na mesma faixa (quem assiste continua assistindo). Na
+ * principal, o áudio recomeça com os apps escolhidos de novo.
+ */
+export async function changeScreenSource(lp: LocalParticipant, slot: 1 | 2, settings: ShareSettings) {
+  const pub = slot === 1 ? primaryScreenPub(lp) : secondScreenPub(lp);
+  const track = pub?.videoTrack as LocalVideoTrack | undefined;
+  if (!track) return;
+  const { capture, publish } = buildScreenShareOptions(settings);
+  const withAudio = slot === 1 && settings.audio;
+  lastPicked = null;
+  const tracks = await lp.createScreenTracks({ ...capture, audio: withAudio ? capture.audio : false });
+  const video = tracks.find((t) => t.kind === Track.Kind.Video) as LocalVideoTrack | undefined;
+  const browserAudio = tracks.find((t) => t.kind === Track.Kind.Audio);
+  if (!video) {
+    tracks.forEach((t) => t.stop());
+    return;
+  }
+  const newMst = video.mediaStreamTrack;
+  if (capture.contentHint) newMst.contentHint = capture.contentHint;
+  const old = track.mediaStreamTrack;
+  await track.replaceTrack(newMst);
+  old.stop();
+  setLabel(slot, takePicked());
+
+  if (slot !== 1) return;
+  if (withAudio && hasDesktopAudio()) {
+    // Apps marcados no seletor podem ter mudado: recomeça a captura.
+    stopDesktopAudio(lp);
+    const audio = await startDesktopAudio().catch(() => null);
+    if (!audio) return;
+    if (!primaryScreenPub(lp)) {
+      audio.stop();
+      return;
+    }
+    desktopAudio = audio;
+    await lp.publishTrack(new LocalAudioTrack(audio.track, undefined, false), {
+      ...publish,
+      source: Track.Source.ScreenShareAudio,
+    });
+  } else if (browserAudio) {
+    const oldAudio = lp.getTrackPublication(Track.Source.ScreenShareAudio);
+    if (oldAudio?.track) await lp.unpublishTrack(oldAudio.track).catch(() => {});
+    await lp.publishTrack(browserAudio, { ...publish, source: Track.Source.ScreenShareAudio });
+  }
+}
+
+/** Áudio da transmissão: "on", "off" (mutado) ou "none" (não tem). */
+export function screenAudioState(lp: LocalParticipant): "on" | "off" | "none" {
+  const pub = lp.getTrackPublication(Track.Source.ScreenShareAudio);
+  if (!pub?.track) return "none";
+  return pub.isMuted ? "off" : "on";
+}
+
+/** Liga/desliga o som da transmissão sem parar a tela. No desktop dá pra
+ *  ligar mesmo se começou sem; no navegador só muta/desmuta. */
+export async function setScreenAudio(lp: LocalParticipant, on: boolean, settings: ShareSettings) {
+  const pub = lp.getTrackPublication(Track.Source.ScreenShareAudio);
+  if (pub?.track) {
+    if (on) await pub.unmute();
+    else await pub.mute();
+    return;
+  }
+  if (!on || !hasDesktopAudio() || !primaryScreenPub(lp)) return;
+  const { publish } = buildScreenShareOptions(settings);
+  const audio = await startDesktopAudio().catch(() => null);
+  if (!audio) return;
+  if (!primaryScreenPub(lp)) {
+    audio.stop();
+    return;
+  }
+  stopDesktopAudio(lp);
+  desktopAudio = audio;
+  await lp.publishTrack(new LocalAudioTrack(audio.track, undefined, false), {
+    ...publish,
+    source: Track.Source.ScreenShareAudio,
+  });
 }

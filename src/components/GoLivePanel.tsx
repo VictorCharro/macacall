@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Monitor, Volume2, VolumeX, X } from "lucide-react";
 import {
   SHARE_FPS,
@@ -27,7 +28,10 @@ export function GoLivePanel({
   onApply,
   onClose,
   anchorRef,
+  floating = false,
 }: {
+  /** Abre por cima do botão, solto na tela (painel do canto esquerdo). */
+  floating?: boolean;
   /** Element around panel + its trigger button: pointerdown inside it doesn't
    * count as "clicked outside" (otherwise clicking the button to close would
    * close-then-reopen). */
@@ -47,8 +51,9 @@ export function GoLivePanel({
       if (e.key === "Escape") onClose();
     }
     function onPointer(e: PointerEvent) {
-      const root = anchorRef?.current ?? panelRef.current;
-      if (root && !root.contains(e.target as Node)) onClose();
+      const t = e.target as Node;
+      if (panelRef.current?.contains(t) || anchorRef?.current?.contains(t)) return;
+      onClose();
     }
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
@@ -66,11 +71,26 @@ export function GoLivePanel({
     });
   }
 
-  return (
+  // Modo solto: posiciona em cima do botão, sem sair da tela.
+  useLayoutEffect(() => {
+    if (!floating) return;
+    const el = panelRef.current;
+    const r = anchorRef?.current?.getBoundingClientRect();
+    if (!el || !r) return;
+    const m = 8;
+    el.style.left = `${Math.max(m, Math.min(r.left, window.innerWidth - el.offsetWidth - m))}px`;
+    el.style.top = `${Math.max(m, r.top - el.offsetHeight - 8)}px`;
+    el.style.visibility = "visible";
+  }, [floating, anchorRef]);
+
+  const panel = (
     <div
       ref={panelRef}
       onClick={(e) => e.stopPropagation()}
-      className="absolute bottom-16 left-1/2 z-40 w-80 -translate-x-1/2 rounded-2xl border border-border bg-card p-4 text-left shadow-2xl"
+      style={floating ? { left: 0, top: 0, visibility: "hidden" } : undefined}
+      className={`${
+        floating ? "fixed z-[60]" : "absolute bottom-16 left-1/2 z-40 -translate-x-1/2"
+      } w-80 rounded-2xl border border-border bg-card p-4 text-left shadow-2xl`}
     >
       <div className="mb-3 flex items-center justify-between">
         <p className="flex items-center gap-2 text-sm font-bold text-accent">
@@ -161,6 +181,7 @@ export function GoLivePanel({
       </button>
     </div>
   );
+  return floating ? createPortal(panel, document.body) : panel;
 }
 
 function Label({ children }: { children: React.ReactNode }) {

@@ -9,6 +9,14 @@ import { useEffect, useState } from "react";
  * (ScreenWatchManager).
  */
 const watching = new Set<string>();
+
+/**
+ * Chave de "assistir" de uma tela: o identity da pessoa pra tela principal
+ * (e o som dela), "identity#2" pra segunda tela da mesma pessoa.
+ */
+export function screenWatchKey(identity: string, trackName?: string) {
+  return trackName === "screen-2" ? `${identity}#2` : identity;
+}
 const listeners = new Set<() => void>();
 
 export function isWatching(identity: string) {
