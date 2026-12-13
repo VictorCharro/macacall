@@ -1136,11 +1136,21 @@ function MessageRow({
   onJump: (id: string) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const grouped =
     !msg.replyTo && prev && prev.from === msg.from && msg.ts - prev.ts < 5 * 60 * 1000;
   return (
     <div
       id={`msg-${msg.id}`}
+      onContextMenu={(e) => {
+        // Botão direito abre o mesmo menu dos 3 pontinhos, no lugar do mouse.
+        // Em link, imagem, texto selecionado ou na edição fica o menu normal.
+        const t = e.target as HTMLElement;
+        if (editing || t.closest("a, img, textarea") || window.getSelection()?.toString()) return;
+        e.preventDefault();
+        setMenuAt({ x: e.clientX, y: e.clientY });
+        setMenuOpen(true);
+      }}
       className={`group relative -mx-4 px-4 py-0.5 transition-colors ${
         highlighted ? "bg-primary/15" : editing || menuOpen ? "bg-card-3/30" : "hover:bg-card-3/20"
       } ${grouped ? "" : "mt-4"}`}
@@ -1173,7 +1183,11 @@ function MessageRow({
         <MessageMenu
           own={own}
           open={menuOpen}
-          setOpen={setMenuOpen}
+          at={menuAt}
+          setOpen={(v) => {
+            setMenuOpen(v);
+            if (!v) setMenuAt(null);
+          }}
           onReply={onReply}
           onEdit={onEdit}
           onDelete={onDelete}
@@ -1268,6 +1282,7 @@ function EditBox({
 function MessageMenu({
   own,
   open,
+  at,
   setOpen,
   onReply,
   onEdit,
@@ -1275,47 +1290,42 @@ function MessageMenu({
 }: {
   own: boolean;
   open: boolean;
+  /** Aberto pelo botão direito: posição do mouse na tela. */
+  at: { x: number; y: number } | null;
   setOpen: (v: boolean) => void;
   onReply: () => void;
   onEdit: () => void;
   onDelete: (skipConfirm: boolean) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const floatRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     function onDown(e: MouseEvent) {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !floatRef.current?.contains(t)) setOpen(false);
+    }
+    function onScroll() {
+      setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setOpen(false);
     }
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
+    if (at) window.addEventListener("wheel", onScroll, { passive: true });
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("wheel", onScroll);
     };
-  }, [open, setOpen]);
+  }, [open, at, setOpen]);
 
   const item =
     "flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-sm transition";
-  return (
-    <div
-      ref={ref}
-      className={`absolute right-3 -top-3 z-20 ${open ? "" : "opacity-0 group-hover:opacity-100"}`}
-    >
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-label="Mais opções"
-        title="Mais opções"
-        className="rounded-md border border-border bg-card p-1 text-muted shadow transition hover:text-accent"
-      >
-        <MoreHorizontal className="h-5 w-5" />
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full mt-1 w-44 rounded-lg border border-border bg-card-3 p-1.5 shadow-xl">
+  const items = (
+    <>
           <button
             type="button"
             className={`${item} text-foreground hover:bg-primary hover:text-white`}
@@ -1350,8 +1360,42 @@ function MessageMenu({
               <Trash2 className="h-4 w-4" /> Apagar
             </button>
           )}
+        </>
+  );
+  return (
+    <div
+      ref={ref}
+      className={`absolute right-3 -top-3 z-20 ${open ? "" : "opacity-0 group-hover:opacity-100"}`}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-label="Mais opções"
+        title="Mais opções"
+        className="rounded-md border border-border bg-card p-1 text-muted shadow transition hover:text-accent"
+      >
+        <MoreHorizontal className="h-5 w-5" />
+      </button>
+      {open && !at && (
+        <div className="absolute right-0 top-full mt-1 w-44 rounded-lg border border-border bg-card-3 p-1.5 shadow-xl">
+          {items}
         </div>
       )}
+      {open &&
+        at &&
+        createPortal(
+          <div
+            ref={floatRef}
+            style={{
+              left: Math.min(at.x, window.innerWidth - 184),
+              top: Math.min(at.y, window.innerHeight - (own ? 124 : 52)),
+            }}
+            className="fixed z-[60] w-44 rounded-lg border border-border bg-card-3 p-1.5 shadow-xl"
+          >
+            {items}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

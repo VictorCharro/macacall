@@ -86,6 +86,9 @@ do app** -- o resto é secundário.
     ressuscitar: no `merge`, a versão apagada ou com `editedAt` maior vence.
     Seta pra cima com a caixa vazia edita a última mensagem sua; Shift ao
     apagar pula a confirmação.
+    Botão direito na mensagem abre o mesmo menu na posição do mouse (menos
+    em link, imagem, texto selecionado ou edição, que ficam com o menu do
+    navegador).
 - **Ordem dos providers importa**: `LobbyProvider` > `CallProvider` >
   `AppShell`. O `CallProvider` troca a árvore dos filhos ao entrar/sair da
   call (embrulha em `<LiveKitRoom>`), o que **remonta** tudo abaixo dele --
