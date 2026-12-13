@@ -92,6 +92,11 @@ do app** -- o resto é secundário.
   derrubar a call. **Não mexe em `screenShareEncoding`**:
   `republishAllTracks` mescla opções em toda publicação e sobrescreveria o Go
   Live.
+- **Anel verde de quem fala** (`lib/useFastSpeaking.ts`): medido no próprio
+  navegador (AnalyserNode no áudio do mic de cada participante, acende na
+  hora, apaga após ~300 ms de silêncio) em vez do `ActiveSpeakersChanged` do
+  servidor, que chega com atraso. Cai pro aviso do servidor se não der pra
+  medir.
 - Ping (RTT) aparece na barra "Voz conectada" (`PingIndicator`).
 
 - **Compartilhamento de tela "Go Live"** (`src/lib/screenShare.ts` +

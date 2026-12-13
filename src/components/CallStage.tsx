@@ -44,6 +44,7 @@ import { ContextMenuPortal } from "@/components/ContextMenuPortal";
 import { GoLivePanel } from "@/components/GoLivePanel";
 import { applyScreenShareLive, startScreenShare, type ShareSettings } from "@/lib/screenShare";
 import { avatarUrl } from "@/lib/avatar";
+import { useFastSpeaking } from "@/lib/useFastSpeaking";
 
 type StageItem = {
   key: string;
@@ -499,7 +500,8 @@ function Tile({
     participant,
     source: Track.Source.Microphone,
   });
-  const isSpeaking = useIsSpeaking(participant);
+  const serverSpeaking = useIsSpeaking(participant);
+  const isSpeaking = useFastSpeaking(participant, serverSpeaking);
 
   // Only remote participants expose setVolume -- adjusting your own volume
   // makes no sense, so the tile just skips the right-click menu for it.
