@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
+  useLocalParticipant,
   useParticipants,
   useTracks,
   useTrackToggle,
@@ -10,7 +11,13 @@ import {
   useIsSpeaking,
   VideoTrack,
 } from "@livekit/components-react";
-import { Track, type Participant, type RemoteParticipant } from "livekit-client";
+import {
+  LocalVideoTrack,
+  RemoteVideoTrack,
+  Track,
+  type Participant,
+  type RemoteParticipant,
+} from "livekit-client";
 import type { TrackReference } from "@livekit/components-core";
 import {
   Mic,
@@ -27,7 +34,13 @@ import {
   Volume2,
   Headphones,
   HeadphoneOff,
+  Settings2,
+  Activity,
+  Link2,
+  Check,
 } from "lucide-react";
+import { GoLivePanel } from "@/components/GoLivePanel";
+import { applyScreenShareLive, startScreenShare, type ShareSettings } from "@/lib/screenShare";
 import { useCall } from "@/components/CallProvider";
 import { ChatChannel } from "@/components/ChatChannel";
 import { ContextMenuPortal } from "@/components/ContextMenuPortal";
@@ -66,12 +79,16 @@ export function VoiceChannelView({
   channelName,
   currentUserId,
   textChannel,
+  roomInvitePath = null,
 }: {
   bandoId: string;
   channelId: string;
   channelName: string;
   currentUserId: string;
   textChannel: TextChannelData | null;
+  /** /join/CODE?canal=ID -- link that drops a friend straight in this room,
+   * asking only for a name if they don't have an account. */
+  roomInvitePath?: string | null;
 }) {
   const { activeCall, connected, error, joinCall } = useCall();
   const href = `/bandos/${bandoId}/${channelId}`;
@@ -111,12 +128,15 @@ export function VoiceChannelView({
             <Volume2 className="h-4 w-4 shrink-0 text-muted" />
             <p className="truncate text-sm text-muted">{channelName}</p>
           </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {roomInvitePath && <CopyRoomLinkButton path={roomInvitePath} />}
           <button
             onClick={() => joinCall(channelId, channelName, href)}
             className="shrink-0 rounded bg-secondary px-3 py-1 text-xs font-semibold text-secondary-foreground transition hover:brightness-95"
           >
             Entrar na call
           </button>
+          </div>
         </div>
       )}
 
@@ -124,6 +144,7 @@ export function VoiceChannelView({
         <CallInterface
           channelName={channelName}
           compact
+          roomInvitePath={roomInvitePath}
           stageCollapsed={stageCollapsed}
           onToggleStageCollapsed={() => setStageCollapsed((v) => !v)}
         />
@@ -160,6 +181,7 @@ type StageItem = {
 
 export function CallInterface({
   channelName,
+  roomInvitePath = null,
   compact = false,
   chatHidden = false,
   onToggleChatHidden,
@@ -167,6 +189,8 @@ export function CallInterface({
   onToggleStageCollapsed,
 }: {
   channelName: string;
+  /** Channel-only: shows a "copy room link" button in the header. */
+  roomInvitePath?: string | null;
   /** Used when a persistent text chat already exists alongside the call
    * (DMs): docks a shorter, self-scrolling call strip. */
   compact?: boolean;
@@ -229,18 +253,54 @@ export function CallInterface({
   const otherItems = stageItems.filter((i) => i.key !== spotlightKey);
 
   const cam = useTrackToggle({ source: Track.Source.Camera });
-  const screen = useTrackToggle({
-    source: Track.Source.ScreenShare,
-    // contentHint tells the browser's encoder to prioritize spatial
-    // sharpness over motion smoothness -- the default ("motion") treats a
-    // shared screen like a webcam feed and blurs text/UI edges to save bits
-    // on frame-to-frame change, which is exactly the "pixelated" complaint
-    // for anything with text (code, slides, chat). Resolution/bitrate are
-    // still driven centrally by the chosen video quality (lib/callQuality.ts)
-    // -- this only changes how the encoder spends the bits it's already
-    // given, so it doesn't fight the data-saver preset.
-    captureOptions: { audio: true, contentHint: "detail" },
-  });
+  // Screen share: "Go Live" panel instead of a plain toggle -- whoever
+  // shares picks resolution/fps/content profile/system audio, and can change
+  // the quality mid-share (lib/screenShare.ts has the why of each setting).
+  const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
+  const [goLiveOpen, setGoLiveOpen] = useState(false);
+  const goLiveAnchorRef = useRef<HTMLDivElement>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+
+  async function runShareAction(action: () => Promise<void>) {
+    setShareBusy(true);
+    setShareError(null);
+    try {
+      await action();
+      setGoLiveOpen(false);
+    } catch (e) {
+      // NotAllowedError/AbortError = closed the browser's picker without
+      // choosing anything. Not an error worth showing.
+      const name = e instanceof Error ? e.name : "";
+      if (name !== "NotAllowedError" && name !== "AbortError") {
+        setShareError(
+          name === "NotSupportedError" || name === "DeviceUnsupportedError"
+            ? "Esse navegador não deixa compartilhar a tela (no celular quase nenhum deixa)."
+            : "Não deu pra começar a transmissão. Tenta de novo.",
+        );
+      }
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  function handleStartShare(settings: ShareSettings) {
+    void runShareAction(() => startScreenShare(localParticipant, settings));
+  }
+
+  function handleApplyShare(settings: ShareSettings) {
+    void runShareAction(() => applyScreenShareLive(localParticipant, settings));
+  }
+
+  function handleScreenButton() {
+    if (isScreenShareEnabled) {
+      setGoLiveOpen(false);
+      localParticipant.setScreenShareEnabled(false).catch(() => {});
+    } else {
+      setShareError(null);
+      setGoLiveOpen((v) => !v);
+    }
+  }
 
   // Mirrors the clone: one tile gets a roomy single column, two split the row,
   // three or four form a 2x2, anything more packs into thirds.
@@ -314,6 +374,7 @@ export function CallInterface({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {roomInvitePath && <CopyRoomLinkButton path={roomInvitePath} />}
           {onToggleStageCollapsed && (
             <button
               type="button"
@@ -401,17 +462,44 @@ export function CallInterface({
           {cam.enabled ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
         </CallButton>
 
-        <CallButton
-          onClick={() => screen.toggle()}
-          title={screen.enabled ? "Parar compartilhamento" : "Compartilhar tela"}
-          tone={screen.enabled ? "primary" : "neutral"}
-        >
-          {screen.enabled ? (
-            <MonitorOff className="h-5 w-5" />
-          ) : (
-            <Monitor className="h-5 w-5" />
+        <div ref={goLiveAnchorRef} className="relative">
+          <CallButton
+            onClick={handleScreenButton}
+            title={isScreenShareEnabled ? "Parar transmissão" : "Transmitir tela"}
+            tone={isScreenShareEnabled ? "primary" : "neutral"}
+          >
+            {isScreenShareEnabled ? (
+              <MonitorOff className="h-5 w-5" />
+            ) : (
+              <Monitor className="h-5 w-5" />
+            )}
+          </CallButton>
+          {isScreenShareEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setShareError(null);
+                setGoLiveOpen((v) => !v);
+              }}
+              title="Qualidade da transmissão"
+              aria-label="Qualidade da transmissão"
+              className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full border border-border bg-card text-accent shadow transition hover:brightness-125"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+            </button>
           )}
-        </CallButton>
+          {goLiveOpen && (
+            <GoLivePanel
+              sharing={isScreenShareEnabled}
+              busy={shareBusy}
+              error={shareError}
+              onStart={handleStartShare}
+              onApply={handleApplyShare}
+              onClose={() => setGoLiveOpen(false)}
+              anchorRef={goLiveAnchorRef}
+            />
+          )}
+        </div>
 
         {onToggleChatHidden && (
           <CallButton
@@ -437,6 +525,32 @@ export function CallInterface({
         </button>
       </div>
     </div>
+  );
+}
+
+function CopyRoomLinkButton({ path }: { path: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(`${window.location.origin}${path}`);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        } catch {
+          // Clipboard blocked (insecure context / permission) -- nothing to do.
+        }
+      }}
+      title="Copiar link da sala: quem abrir só digita o nome e entra"
+      aria-label="Copiar link da sala"
+      className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
+        copied ? "bg-secondary/20 text-secondary" : "bg-card-2 text-muted hover:text-accent"
+      }`}
+    >
+      {copied ? <Check className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}
+      <span className="hidden sm:inline">{copied ? "Copiado!" : "Link da sala"}</span>
+    </button>
   );
 }
 
@@ -509,6 +623,7 @@ function Tile({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [avatar, setAvatar] = useState<{ seed: string; url: string | null } | null>(null);
   const { isMuted } = useTrackMutedIndicator({
     participant,
@@ -581,7 +696,7 @@ function Tile({
         <VideoTrack
           trackRef={trackRef}
           className={`h-full w-full ${
-            size === "focus" ? "bg-black object-contain" : "object-cover"
+            size === "focus" || isScreenShare ? "bg-black object-contain" : "object-cover"
           }`}
         />
       ) : (
@@ -646,6 +761,25 @@ function Tile({
           ))}
       </span>
 
+      {isScreenShare && trackRef && size !== "thumb" && (
+        <>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setStatsOpen((v) => !v);
+            }}
+            title={statsOpen ? "Esconder detalhes da transmissão" : "Detalhes da transmissão"}
+            aria-label="Detalhes da transmissão"
+            className={`absolute top-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white transition group-hover:opacity-100 ${
+              allowFullscreen ? "right-14" : "right-3"
+            } ${statsOpen ? "opacity-100" : "opacity-0"}`}
+          >
+            <Activity className="h-4 w-4" />
+          </button>
+          {statsOpen && <StreamStats trackRef={trackRef} />}
+        </>
+      )}
+
       {allowFullscreen && (
         <button
           onClick={toggleFullscreen}
@@ -693,6 +827,91 @@ function Tile({
       {profileOpen && (
         <UserProfileModal userId={participant.identity} onClose={() => setProfileOpen(false)} />
       )}
+    </div>
+  );
+}
+
+const LIMIT_REASON: Record<string, string> = {
+  bandwidth: "limitado pela internet",
+  cpu: "limitado pelo processador",
+  other: "limitado por outro motivo",
+};
+
+/**
+ * Overlay com o que a transmissão está entregando de verdade agora
+ * (resolução, fps, bitrate, codec) -- pra quem transmite saber se a internet
+ * ou o PC estão segurando a qualidade, e pra quem assiste saber o que está
+ * recebendo. Lê as estatísticas do WebRTC a cada segundo, só enquanto aberto.
+ */
+function StreamStats({ trackRef }: { trackRef: TrackReference }) {
+  const [text, setText] = useState("Medindo...");
+  const [limit, setLimit] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let prevFrames: { frames: number; at: number } | null = null;
+
+    async function sample() {
+      const track = trackRef.publication?.track;
+      const codec = trackRef.publication?.mimeType?.split("/")[1]?.toUpperCase();
+      let width = 0;
+      let height = 0;
+      let fps = 0;
+      let reason: string | null = null;
+
+      if (track instanceof LocalVideoTrack) {
+        const layers = await track.getSenderStats();
+        const top = layers.reduce<(typeof layers)[number] | null>(
+          (best, l) => (!best || (l.frameWidth ?? 0) > (best.frameWidth ?? 0) ? l : best),
+          null,
+        );
+        if (top) {
+          width = top.frameWidth ?? 0;
+          height = top.frameHeight ?? 0;
+          fps = Math.round(top.framesPerSecond ?? 0);
+          if (top.qualityLimitationReason && top.qualityLimitationReason !== "none") {
+            reason = LIMIT_REASON[top.qualityLimitationReason] ?? top.qualityLimitationReason;
+          }
+        }
+      } else if (track instanceof RemoteVideoTrack) {
+        const stats = await track.getReceiverStats();
+        if (stats) {
+          width = stats.frameWidth ?? 0;
+          height = stats.frameHeight ?? 0;
+          const now = performance.now();
+          if (prevFrames && now > prevFrames.at) {
+            fps = Math.round(((stats.framesDecoded - prevFrames.frames) * 1000) / (now - prevFrames.at));
+          }
+          prevFrames = { frames: stats.framesDecoded, at: now };
+        }
+      }
+
+      if (cancelled) return;
+      const mbps = ((track?.currentBitrate ?? 0) / 1_000_000).toLocaleString("pt-BR", {
+        maximumFractionDigits: 1,
+      });
+      const parts = [
+        width && height ? `${width}×${height}` : null,
+        `${fps} fps`,
+        `${mbps} Mbps`,
+        codec ?? null,
+      ].filter(Boolean);
+      setText(parts.join(" · "));
+      setLimit(reason);
+    }
+
+    void sample();
+    const id = window.setInterval(() => void sample(), 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [trackRef]);
+
+  return (
+    <div className="pointer-events-none absolute left-3 top-3 z-20 rounded-lg border border-white/10 bg-black/70 px-2.5 py-1.5 font-mono text-[11px] text-white backdrop-blur">
+      <div>{text}</div>
+      {limit && <div className="text-primary">{limit}</div>}
     </div>
   );
 }

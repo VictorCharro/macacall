@@ -9,10 +9,10 @@ export default async function JoinPage({
   searchParams,
 }: {
   params: Promise<{ code: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; canal?: string }>;
 }) {
   const { code: rawCode } = await params;
-  const { error } = await searchParams;
+  const { error, canal } = await searchParams;
   const code = rawCode.toUpperCase();
 
   const supabase = await createClient();
@@ -21,7 +21,7 @@ export default async function JoinPage({
   } = await getCachedUser();
 
   if (user) {
-    await joinBandoNoRevalidate(code);
+    await joinBandoNoRevalidate(code, canal);
   }
 
   const { data: preview } = await supabase
@@ -30,13 +30,16 @@ export default async function JoinPage({
 
   if (!preview) notFound();
 
-  const nextPath = `/join/${code}`;
+  const basePath = `/join/${code}`;
+  const nextPath = canal ? `${basePath}?canal=${encodeURIComponent(canal)}` : basePath;
 
   return (
     <main className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
       <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-8 shadow-sm">
         <span className="text-5xl">🐒</span>
-        <p className="mt-2 text-sm text-muted">Você foi convidado pro bando</p>
+        <p className="mt-2 text-sm text-muted">
+          {canal ? "Você foi chamado pra uma sala do bando" : "Você foi convidado pro bando"}
+        </p>
         <h1 className="mb-6 text-2xl font-bold text-accent">
           {preview.name}
         </h1>
@@ -49,9 +52,9 @@ export default async function JoinPage({
 
         <form action={guestSignIn} className="flex flex-col gap-3 text-left">
           <input type="hidden" name="next" value={nextPath} />
-          <input type="hidden" name="errorPage" value={nextPath} />
+          <input type="hidden" name="errorPage" value={basePath} />
           <label className="flex flex-col gap-1 text-sm font-medium text-accent">
-            Escolha um nome de macaco
+            Como quer ser chamado?
             <input
               type="text"
               name="username"
@@ -66,8 +69,11 @@ export default async function JoinPage({
             type="submit"
             className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:brightness-95"
           >
-            Entrar no bando 🍌
+            Entrar 🍌
           </button>
+          <p className="text-center text-xs text-muted">
+            Sem conta, sem senha: só o nome e pronto.
+          </p>
         </form>
 
         <p className="mt-6 text-center text-sm text-muted">

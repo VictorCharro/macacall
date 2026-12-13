@@ -155,7 +155,15 @@ busca cargos/permissões do usuário atual pra esse bando.
 ## Autenticação
 
 - Email/senha normal, **ou** convidado (`guestSignIn` em `actions/auth.ts` →
-  `supabase.auth.signInAnonymously()`, sem precisar de email).
+  `supabase.auth.signInAnonymously()`, sem precisar de email). **Entrar só
+  com o nome é o caminho principal**: a landing (`/`) já mostra o campo de
+  nome direto (antes mandava pra `/signup` com email); email fica como
+  opção secundária.
+- **Link da sala** (`/join/CODE?canal=ID`): botão "Link da sala" no canal
+  de voz (barra "Entrar na call" e cabeçalho da call). Quem abre digita o
+  nome (se não tiver sessão) e cai direto naquele canal de voz em vez do
+  primeiro canal do bando (`joinBandoNoRevalidate(code, channelId)`; o id
+  é validado como UUID e a página do canal dá 404 se não for do bando).
 - Convite de bando: `/join/[code]` → se já logado, entra direto
   (`joinBandoNoRevalidate`, que existe separado de `joinBandoByCode` porque
   `revalidatePath` não pode ser chamado durante o render de uma Server
@@ -261,16 +269,52 @@ ações. Resumo:
   padrão pelo próprio `livekit-client` desde sempre, mesmo sem passar
   nada): aquilo trata eco/ganho de volume, o Krisp é quem de fato corta
   ruído de fundo (teclado, ventilador, gente falando ao lado).
-- **Compartilhamento de tela pixelado/borrado**: além do preset de
-  bitrate/resolução (`callQuality.ts` acima), faltava dizer pro encoder
-  do navegador *como* gastar os bits que ele já tem. Sem isso, uma tela
-  compartilhada é tratada como vídeo comum e o encoder prioriza suavidade
-  de movimento sobre nitidez, borrando texto/UI a cada frame que muda.
-  Fix em `VoiceChannelView.tsx` (`useTrackToggle` do botão de tela):
-  `captureOptions.contentHint: "detail"` inverte essa prioridade pro
-  encoder gastar os bits em nitidez espacial. Só isso, sem mexer em
-  bitrate/resolução aqui -- que continuam vindo do preset de qualidade
-  central, pra não brigar com o modo "economia de dados".
+- **Compartilhamento de tela "Go Live"** (`src/lib/screenShare.ts` +
+  `src/components/GoLivePanel.tsx`, ligado em `VoiceChannelView.tsx`):
+  a tela **não** usa mais o preset de qualidade geral -- antes, no
+  "automático", saía 1080p **15 fps** com teto de 2,5 Mbps em VP8, qualquer
+  que fosse o conteúdo (jogo travando, vídeo picotado). Agora o botão de
+  tela abre um painel onde quem transmite escolhe **resolução** (720p/1080p/
+  1440p/Nativa até 4K), **fps** (15/30/60), **perfil** (Texto/Equilibrado/
+  Movimento) e **áudio do PC**, salvo em `localStorage`
+  (`macacall-share-settings`). Padrão: 1080p30 Equilibrado com áudio (720p30
+  no celular). Ideias estudadas no group-sharescreen (Go Live, Nem Tudo --
+  licença FARSL, **nenhum código copiado**, só os aprendizados aplicados ao
+  LiveKit):
+  - **Teto de bitrate com folga** (~2x a média do tier, tabela `MAX_KBPS`):
+    teto exatamente na média corta os picos (scroll, troca de cena) e vira
+    borrão/congelado. O controle de congestionamento do WebRTC continua
+    descendo sozinho; simulcast + `adaptiveStream` atendem quem tem internet
+    pior.
+  - **Perfil decide contentHint + codec + degradationPreference**: Texto =
+    `text` + VP8 + `maintain-resolution`; Equilibrado = `detail` + VP8 +
+    `maintain-resolution`; Movimento = `motion` + **H264** +
+    `maintain-framerate` (encoder de hardware na maioria dos PCs, sobra CPU
+    pro jogo). **Não usar AV1/VP9 na tela**: o `livekit-client` força
+    `contentHint = "motion"` + `L1T3` em codec SVC na tela (workaround de bug
+    do Chrome), o que joga fora a vantagem deles em texto.
+  - **Áudio da tela em estéreo e sem processamento de voz**
+    (`echoCancellation`/`noiseSuppression`/`autoGainControl` = false,
+    `channelCount: 2`, preset `musicHighQualityStereo`, `forceStereo`, sem
+    DTX/RED) + `restrictOwnAudio: true` (Chrome 140+, ignorado onde não
+    existe) pra não recapturar o áudio da própria aba -- senão a voz dos
+    outros voltava como eco na transmissão.
+  - **Trocar qualidade no meio da transmissão** (engrenagem no botão
+    enquanto transmite → `applyScreenShareLive`): reaplica constraints na
+    captura atual e republica só a faixa de vídeo da tela (codec/camadas só
+    mudam republicando) -- ~1s de transição pra quem assiste, sem abrir o
+    seletor de tela de novo. Áudio liga/desliga só na próxima transmissão.
+  - `applyVideoQualityLive`/`buildRoomOptions` (`callQuality.ts`) **não
+    mexem mais em `screenShareEncoding`**: `republishAllTracks` mescla as
+    opções em toda publicação, então mandar encoding de tela ali
+    sobrescreveria o que o Go Live escolheu.
+  - **Detalhes da transmissão**: botão (ícone de atividade) no tile de tela
+    mostra resolução × fps × Mbps × codec ao vivo e, pra quem transmite, se
+    está "limitado pela internet/processador" (`qualityLimitationReason`).
+  - Tile de tela usa sempre `object-contain` (antes cortava a tela no grid).
+- **Ensurdecer também silencia o áudio das telas** (`CallDeviceSync`):
+  `setVolume` sem source só mexe no microfone, então antes ensurdecido
+  continuava ouvindo o áudio das transmissões.
 - Canal de voz mostra o vídeo/grid **acima** do chat de texto, não troca um
   pelo outro (decisão explícita — ver commit "dock voice call above text
   chat").

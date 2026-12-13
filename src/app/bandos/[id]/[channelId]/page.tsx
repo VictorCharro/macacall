@@ -76,7 +76,7 @@ export default async function ChannelPage({
       .eq("id", channelId)
       .eq("bando_id", id)
       .maybeSingle(),
-    supabase.from("bandos").select("owner_id").eq("id", id).maybeSingle(),
+    supabase.from("bandos").select("owner_id, invite_code").eq("id", id).maybeSingle(),
     supabase
       .from("bando_members")
       .select("profiles(id, username, avatar_seed, avatar_url)")
@@ -151,6 +151,9 @@ export default async function ChannelPage({
         channelName={channel.name}
         currentUserId={user.id}
         textChannel={textChannel}
+        roomInvitePath={
+          bando?.invite_code ? `/join/${bando.invite_code}?canal=${channel.id}` : null
+        }
       />
     );
   }

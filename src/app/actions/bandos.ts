@@ -203,11 +203,21 @@ export async function joinBandoByCode(formData: FormData) {
 // already-logged-in user hitting an invite link). revalidatePath is not
 // supported during render, so this variant skips it — the redirect below
 // lands on a freshly rendered route anyway.
-export async function joinBandoNoRevalidate(code: string) {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `channelId` comes from a room link (/join/CODE?canal=ID): lands straight
+ * in that voice channel instead of the bando's first channel. The channel
+ * page itself 404s if the id doesn't belong to this bando, so a bad/forged
+ * id can't leak anything. */
+export async function joinBandoNoRevalidate(code: string, channelId?: string) {
   const result = await joinBandoCore(code);
 
   if (!("bandoId" in result)) {
     redirect(`/bandos?error=${encodeURIComponent(result.error)}`);
+  }
+
+  if (channelId && UUID_RE.test(channelId)) {
+    redirect(`/bandos/${result.bandoId}/${channelId}`);
   }
 
   redirect(`/bandos/${result.bandoId}`);

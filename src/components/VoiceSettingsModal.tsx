@@ -219,7 +219,7 @@ export function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
             <div>
               <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted">
                 <Gauge className="h-3.5 w-3.5" />
-                Qualidade de vídeo e tela
+                Qualidade da câmera e do áudio
               </label>
               <select
                 value={videoQuality}
@@ -235,8 +235,8 @@ export function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
               <p className="mt-1 text-[11px] text-muted">
                 &ldquo;Automática&rdquo; já ajusta a resolução pro seu aparelho (celular usa menos
                 que desktop). &ldquo;Economia de dados&rdquo; prioriza conexões fracas;
-                &ldquo;Alta qualidade&rdquo; usa mais internet e bateria. Aplica na próxima vez
-                que você entrar numa call.
+                &ldquo;Alta qualidade&rdquo; usa mais internet e bateria. Aplica na hora. A qualidade
+                da tela compartilhada é escolhida no botão de compartilhar.
               </p>
             </div>
 

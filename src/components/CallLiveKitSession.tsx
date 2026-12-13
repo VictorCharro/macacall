@@ -147,7 +147,15 @@ function CallDeviceSync({
   }, [localParticipant, micEnabled]);
 
   useEffect(() => {
-    remoteParticipants.forEach((p) => p.setVolume(deafened ? 0 : 1));
+    // Deafen silences screen-share audio too, not just mics (setVolume's
+    // default source is the microphone only). Undeafening puts both back at
+    // 100% -- same as before for mics; a custom per-stream volume set from
+    // the tile's right-click menu is reset, which is what undeafen did to
+    // mic volumes already.
+    remoteParticipants.forEach((p) => {
+      p.setVolume(deafened ? 0 : 1, Track.Source.Microphone);
+      p.setVolume(deafened ? 0 : 1, Track.Source.ScreenShareAudio);
+    });
   }, [remoteParticipants, deafened]);
 
   // Server-side moderation signals (forced mute, moved to another channel)

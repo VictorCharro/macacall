@@ -1,6 +1,5 @@
 import {
   AudioPresets,
-  ScreenSharePresets,
   Track,
   VideoPresets,
   type LocalParticipant,
@@ -40,7 +39,7 @@ export function isMobileDevice() {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 }
 
-// Camera/screen-share/audio presets per (device class, quality choice). Kept
+// Camera/audio presets per (device class, quality choice). Kept
 // modest even on "high" -- this isn't meant to blow past what a home upload
 // speed can sustain, just to stop leaving LiveKit's defaults (which target
 // large public rooms, not a handful of friends) on the table. "auto" is the
@@ -50,40 +49,33 @@ export function isMobileDevice() {
 // drains the battery fast.
 const PRESETS: Record<"mobile" | "desktop", Record<VideoQuality, {
   camera: typeof VideoPresets.h360;
-  screenShare: typeof ScreenSharePresets.h720fps15;
   audio: typeof AudioPresets.music;
 }>> = {
   desktop: {
     "data-saver": {
       camera: VideoPresets.h360,
-      screenShare: ScreenSharePresets.h720fps5,
       audio: AudioPresets.speech,
     },
     auto: {
       camera: VideoPresets.h720,
-      screenShare: ScreenSharePresets.h1080fps15,
       audio: AudioPresets.music,
     },
     high: {
       camera: VideoPresets.h1080,
-      screenShare: ScreenSharePresets.h1080fps30,
       audio: AudioPresets.musicHighQuality,
     },
   },
   mobile: {
     "data-saver": {
       camera: VideoPresets.h180,
-      screenShare: ScreenSharePresets.h360fps15,
       audio: AudioPresets.speech,
     },
     auto: {
       camera: VideoPresets.h540,
-      screenShare: ScreenSharePresets.h720fps15,
       audio: AudioPresets.music,
     },
     high: {
       camera: VideoPresets.h720,
-      screenShare: ScreenSharePresets.h1080fps15,
       audio: AudioPresets.musicHighQuality,
     },
   },
@@ -103,6 +95,11 @@ function getQualityPreset(quality: VideoQuality) {
  * devices that can least afford it. VP8 has broad hardware encode support
  * and LiveKit still negotiates simulcast fine with it.
  */
+// Screen share is NOT here: it has its own "Go Live" settings, chosen by
+// whoever is sharing (src/lib/screenShare.ts). It also stays out of
+// applyVideoQualityLive's publish options below, so changing the camera
+// quality mid-call doesn't overwrite the share's own encoding when
+// republishAllTracks merges options into every publication.
 export function buildRoomOptions(quality: VideoQuality): RoomOptions {
   const preset = getQualityPreset(quality);
   return {
@@ -114,7 +111,6 @@ export function buildRoomOptions(quality: VideoQuality): RoomOptions {
     publishDefaults: {
       simulcast: true,
       videoEncoding: preset.camera.encoding,
-      screenShareEncoding: preset.screenShare.encoding,
       audioPreset: preset.audio,
     },
   };
@@ -151,7 +147,6 @@ export async function applyVideoQualityLive(
   const publishOptions: TrackPublishOptions = {
     simulcast: true,
     videoEncoding: preset.camera.encoding,
-    screenShareEncoding: preset.screenShare.encoding,
     audioPreset: preset.audio,
   };
 
