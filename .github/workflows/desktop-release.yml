@@ -1,16 +1,28 @@
-# Gera o instalador do app desktop no Windows e publica no GitHub Releases
-# (é de lá que o auto-update do app baixa a versão nova).
-# Dispara ao subir uma tag "desktop-v*" (ex.: desktop-v1.1.0), que tem que
-# bater com o "version" de desktop/package.json.
+# Gera o instalador do app desktop no Windows e publica no GitHub Releases --
+# é de lá que o auto-update dos apps instalados baixa a versão nova (aparece o
+# botão "Atualizar agora" na barra de título, sem reinstalar).
+#
+# Roda sozinho a cada push na master que mexe em desktop/ (mudança só do site
+# não precisa: o app carrega o site da Vercel). A versão sobe sozinha: usa a
+# de desktop/package.json se ainda não tiver release dela, senão o próximo
+# patch depois do último release (1.1.0 -> 1.1.1 -> ...). Pra pular pra uma
+# versão maior (1.2.0), é só mudar o "version" no package.json.
 name: Desktop release
 
 on:
   push:
-    tags: ["desktop-v*"]
+    branches: [master]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-release.yml"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -20,10 +32,29 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Escolher a versão
+        id: version
+        shell: bash
+        run: |
+          git fetch --tags --force
+          base=$(node -p "require('./package.json').version")
+          latest=$(git tag --list 'desktop-v*' | sed 's/^desktop-v//' | sort -V | tail -1)
+          if [ -z "$latest" ] || [ "$(printf '%s\n%s\n' "$latest" "$base" | sort -V | tail -1)" = "$base" ] && [ "$base" != "$latest" ]; then
+            version="$base"
+          else
+            IFS=. read -r major minor patch <<< "$latest"
+            version="$major.$minor.$((patch + 1))"
+          fi
+          echo "Versão: $version (package.json: $base, último release: ${latest:-nenhum})"
+          npm version "$version" --no-git-tag-version --allow-same-version
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Compilar o helper de áudio (MSVC)
         shell: pwsh
@@ -33,6 +64,13 @@ jobs:
           if (!(Test-Path native\macacall-audiocap.exe)) { exit 1 }
 
       - run: npm install --no-audit --no-fund
+
+      - name: Criar a tag do release
+        shell: bash
+        run: |
+          tag="desktop-v${{ steps.version.outputs.version }}"
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "$tag"
 
       - name: Gerar e publicar o instalador
         run: npx electron-builder --win --x64 --publish always
