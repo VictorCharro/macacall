@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import dynamic from "next/dynamic";
-import { ConnectionState, type Room } from "livekit-client";
+import { ConnectionState, DisconnectReason, type Room } from "livekit-client";
 import {
   applyVideoQualityLive,
   buildRoomOptions,
@@ -32,9 +32,12 @@ export type { DeviceKind, DevicePreferences };
 // heavier runtime pieces) only loads once someone actually joins a call,
 // instead of every visitor paying for that bundle on first load of
 // the app. See CallLiveKitSession.tsx.
-const CallLiveKitSession = dynamic(() => import("@/components/CallLiveKitSession"), {
-  ssr: false,
-});
+const CallLiveKitSession = dynamic(
+  () => import("@/components/CallLiveKitSession"),
+  {
+    ssr: false,
+  },
+);
 
 type ActiveCall = { roomId: string; roomName: string; href: string };
 
@@ -55,6 +58,8 @@ type CallContextValue = {
     options?: { camera?: boolean },
   ) => void;
   leaveCall: () => void;
+  /** Caiu a conexão sem querer e o app está entrando de novo sozinho. */
+  reconnecting: boolean;
   toggleMic: () => void;
   toggleDeafen: () => void;
   devicePreferences: DevicePreferences;
@@ -91,7 +96,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [devicePreferences, setDevicePreferences] = useState<DevicePreferences>(
     loadDevicePreferences,
   );
-  const [videoQuality, setVideoQualityState] = useState<VideoQuality>(loadVideoQuality);
+  const [videoQuality, setVideoQualityState] =
+    useState<VideoQuality>(loadVideoQuality);
   const roomRef = useRef<Room | null>(null);
   const activeCallRef = useRef<ActiveCall | null>(null);
   useEffect(() => {
@@ -102,28 +108,33 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     devicePreferencesRef.current = devicePreferences;
   }, [devicePreferences]);
 
-  const setDevicePreference = useCallback((kind: DeviceKind, deviceId: string) => {
-    setDevicePreferences((prev) => {
-      const next = { ...prev, [kind]: deviceId };
-      localStorage.setItem(DEVICE_PREFS_KEY, JSON.stringify(next));
-      return next;
-    });
-    roomRef.current?.switchActiveDevice(kind, deviceId).catch(() => {});
-  }, []);
-
-  const setVideoQuality = useCallback(
-    (quality: VideoQuality) => {
-      setVideoQualityState(quality);
-      saveVideoQuality(quality);
-      const room = roomRef.current;
-      if (room && room.state === ConnectionState.Connected) {
-        applyVideoQualityLive(room, quality, devicePreferencesRef.current).catch(() => {});
-      }
+  const setDevicePreference = useCallback(
+    (kind: DeviceKind, deviceId: string) => {
+      setDevicePreferences((prev) => {
+        const next = { ...prev, [kind]: deviceId };
+        localStorage.setItem(DEVICE_PREFS_KEY, JSON.stringify(next));
+        return next;
+      });
+      roomRef.current?.switchActiveDevice(kind, deviceId).catch(() => {});
     },
     [],
   );
 
-  const roomOptions = useMemo(() => buildRoomOptions(videoQuality), [videoQuality]);
+  const setVideoQuality = useCallback((quality: VideoQuality) => {
+    setVideoQualityState(quality);
+    saveVideoQuality(quality);
+    const room = roomRef.current;
+    if (room && room.state === ConnectionState.Connected) {
+      applyVideoQualityLive(room, quality, devicePreferencesRef.current).catch(
+        () => {},
+      );
+    }
+  }, []);
+
+  const roomOptions = useMemo(
+    () => buildRoomOptions(videoQuality),
+    [videoQuality],
+  );
 
   const toggleMic = useCallback(() => {
     // A moderator mute can only be lifted by the moderator (or by leaving and
@@ -191,7 +202,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         // "still shows me in the old call" bug this once caused. Has to be
         // disconnected explicitly first so the room is back in a state
         // where connect() will actually do something.
-        if (roomRef.current && roomRef.current.state === ConnectionState.Connected) {
+        if (
+          roomRef.current &&
+          roomRef.current.state === ConnectionState.Connected
+        ) {
           await roomRef.current.disconnect();
         }
         if (joinRequestRef.current !== requestId) return; // superseded meanwhile
@@ -206,20 +220,103 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         setActiveCall({ roomId, roomName, href });
       } catch (err) {
         if (joinRequestRef.current === requestId) {
-          setError(err instanceof Error ? err.message : "Falha ao entrar na call");
+          setError(
+            err instanceof Error ? err.message : "Falha ao entrar na call",
+          );
         }
       }
     },
     [],
   );
 
+  // Reconexão automática: se a call cair sem ninguém pedir (internet piscou,
+  // servidor reiniciou), entra de novo na mesma sala sozinho em vez de
+  // largar a pessoa fora. O próprio LiveKit já tenta retomar a conexão antes
+  // de desistir; isto é o plano B quando ele desiste.
+  const [reconnecting, setReconnecting] = useState(false);
+  const reconnectingRef = useRef(false);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const rejoin = useCallback(() => {
+    const tryOnce = async (attempt: number) => {
+      const call = activeCallRef.current;
+      if (!call) {
+        reconnectingRef.current = false;
+        setReconnecting(false);
+        return;
+      }
+      try {
+        const res = await fetch("/api/livekit/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            roomId: call.roomId,
+            name: loadDisplayName(),
+            identity: getIdentity(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Falha ao reconectar");
+        if (activeCallRef.current?.roomId !== call.roomId) return; // saiu/trocou no meio
+        reconnectingRef.current = false;
+        setReconnecting(false);
+        setTokenInfo({
+          roomId: call.roomId,
+          token: data.token,
+          serverUrl: data.url,
+        });
+      } catch {
+        if (activeCallRef.current?.roomId !== call.roomId) return;
+        if (attempt >= 7) {
+          reconnectingRef.current = false;
+          setReconnecting(false);
+          setError(
+            "A conexão caiu e não deu pra voltar. Entre de novo no canal.",
+          );
+          setActiveCall(null);
+          return;
+        }
+        const wait = Math.min(1500 * 2 ** attempt, 15000);
+        reconnectTimerRef.current = setTimeout(
+          () => void tryOnce(attempt + 1),
+          wait,
+        );
+      }
+    };
+    void tryOnce(0);
+  }, []);
+
   const leaveCall = useCallback(() => {
+    if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+    reconnectingRef.current = false;
+    setReconnecting(false);
     setActiveCall(null);
     setTokenInfo(null);
     setError(null);
     setForceMuted(false);
     setForceDeafened(false);
   }, []);
+
+  const handleDisconnected = useCallback(
+    (reason?: DisconnectReason) => {
+      // Desmontagem da sessão velha durante a reconexão: ignora.
+      if (reconnectingRef.current) return;
+      const expected =
+        reason === DisconnectReason.CLIENT_INITIATED ||
+        reason === DisconnectReason.DUPLICATE_IDENTITY ||
+        reason === DisconnectReason.PARTICIPANT_REMOVED ||
+        reason === DisconnectReason.ROOM_DELETED;
+      if (expected || !activeCallRef.current) {
+        leaveCall();
+        return;
+      }
+      reconnectingRef.current = true;
+      setReconnecting(true);
+      setTokenInfo(null);
+      rejoin();
+    },
+    [leaveCall, rejoin],
+  );
 
   const connected = Boolean(
     activeCall && tokenInfo && tokenInfo.roomId === activeCall.roomId,
@@ -236,6 +333,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       forceDeafened,
       joinCall,
       leaveCall,
+      reconnecting,
       toggleMic,
       toggleDeafen,
       devicePreferences,
@@ -253,6 +351,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       forceDeafened,
       joinCall,
       leaveCall,
+      reconnecting,
       toggleMic,
       toggleDeafen,
       devicePreferences,
@@ -275,7 +374,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           deafened={deafened}
           activeCall={activeCall}
           roomRef={roomRef}
-          leaveCall={leaveCall}
+          leaveCall={handleDisconnected}
           joinCall={joinCall}
           setMicEnabled={setMicEnabled}
           setDeafened={setDeafened}

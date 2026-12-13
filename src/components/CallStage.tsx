@@ -36,6 +36,8 @@ import {
   Settings2,
   Activity,
   VolumeX,
+  Eye,
+  EyeOff,
   Check,
 } from "lucide-react";
 import { useCall } from "@/components/CallProvider";
@@ -46,6 +48,7 @@ import { applyScreenShareLive, startScreenShare, type ShareSettings } from "@/li
 import { avatarUrl } from "@/lib/avatar";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
 import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
+import { isWatching, setWatching, useIsWatching } from "@/lib/watching";
 
 type StageItem = {
   key: string;
@@ -123,12 +126,18 @@ export function CallInterface({
   const stageRef = useRef<HTMLDivElement>(null);
   const stageSize = useElementSize(stageRef);
   const tileMenu = { screensOnly, onToggleScreensOnly: () => setScreensOnly(!screensOnly) };
+  // Re-renderiza quando alguém começa/para de assistir uma tela.
+  useIsWatching("");
 
   // Clicking any tile pins it, overriding the default; an active screen share
   // is only the *default* spotlight, so people can still click away to look at
   // someone else while it's running. The grid button forces the even grid.
+  // Destaque automático só pra tela que você está vendo (a sua ou uma em
+  // que clicou Assistir); tela não assistida fica como prévia na grade.
   const screenShareItem = stageItems.find(
-    (i) => i.trackRef?.source === Track.Source.ScreenShare,
+    (i) =>
+      i.trackRef?.source === Track.Source.ScreenShare &&
+      (i.participant.isLocal || isWatching(i.participant.identity)),
   );
   const spotlightKey = forceGrid
     ? null
@@ -507,6 +516,9 @@ function Tile({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
   const { avatarSeeds } = useLobby();
+  const watched = useIsWatching(participant.identity);
+  // Tela de outra pessoa que você ainda não está assistindo: só prévia.
+  const preview = isScreenShare && !participant.isLocal && !watched;
   const [statsOpen, setStatsOpen] = useState(false);
   // Tela cheia: cursor e controles somem depois de 2s com o mouse parado
   // (voltam ao mexer), igual player de vídeo.
@@ -596,7 +608,36 @@ function Tile({
         isFullscreen ? "!aspect-auto !h-screen !w-screen !max-h-none !rounded-none !border-0" : ""
       } ${hideChrome ? "cursor-none" : ""}`}
     >
-      {trackRef ? (
+      {preview ? (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-b from-card-3 to-black p-4 text-center">
+          <div className="flex items-center gap-2">
+            <Image
+              src={avatarUrl(avatarSeeds[participant.identity] ?? participant.identity)}
+              alt=""
+              width={size === "thumb" ? 24 : 40}
+              height={size === "thumb" ? 24 : 40}
+              unoptimized
+              className="rounded-full"
+            />
+            <span className="rounded bg-danger px-1.5 py-0.5 text-[10px] font-black uppercase text-white">
+              Ao vivo
+            </span>
+          </div>
+          {size !== "thumb" && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setWatching(participant.identity, true);
+              }}
+              className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-bold text-white shadow-lg transition hover:brightness-110"
+            >
+              <Eye className="h-4 w-4" />
+              Assistir transmissão
+            </button>
+          )}
+        </div>
+      ) : trackRef ? (
         <VideoTrack
           trackRef={trackRef}
           className={`h-full w-full ${
@@ -661,13 +702,27 @@ function Tile({
           ))}
       </span>
 
-      {trackRef && size !== "thumb" && (
+      {trackRef && size !== "thumb" && !preview && (
         <div
           className={`absolute right-3 top-3 z-20 flex items-center gap-2 transition-opacity duration-300 ${
             hideChrome ? "pointer-events-none opacity-0" : ""
           }`}
           onClick={(e) => e.stopPropagation()}
         >
+          {isScreenShare && !participant.isLocal && (
+            <button
+              type="button"
+              onClick={() => {
+                if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+                setWatching(participant.identity, false);
+              }}
+              title="Parar de assistir"
+              aria-label="Parar de assistir"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white opacity-0 transition hover:bg-black/80 group-hover:opacity-100"
+            >
+              <EyeOff className="h-4 w-4" />
+            </button>
+          )}
           {isScreenShare && (
             <button
               type="button"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LiveKitRoom,
   RoomAudioRenderer,
@@ -12,6 +12,7 @@ import {
 import { useKrispNoiseFilter } from "@livekit/components-react/krisp";
 import {
   ConnectionState,
+  type DisconnectReason,
   ParticipantEvent,
   RoomEvent,
   Track,
@@ -22,6 +23,8 @@ import {
 } from "livekit-client";
 import "@livekit/components-styles";
 import { playSound } from "@/lib/sounds";
+import { isWatching, onWatchingChange } from "@/lib/watching";
+import { noiseFilterEnabled, onNoiseFilterChange } from "@/lib/noiseFilter";
 import { applySavedVolumes, setDeafenedVolumes, setVolumeRoom } from "@/lib/volumes";
 import { loadDevicePreferences, type DevicePreferences } from "@/lib/devicePreferences";
 
@@ -62,7 +65,7 @@ export default function CallLiveKitSession({
   deafened: boolean;
   activeCall: ActiveCall | null;
   roomRef: React.MutableRefObject<Room | null>;
-  leaveCall: () => void;
+  leaveCall: (reason?: DisconnectReason) => void;
   joinCall: (roomId: string, roomName: string, href: string) => void;
   setMicEnabled: (value: boolean) => void;
   setDeafened: (value: boolean) => void;
@@ -101,6 +104,7 @@ export default function CallLiveKitSession({
       />
       <SmoothScreenShare />
       <JoinLeaveSounds />
+      <ScreenWatchManager />
       <CallRoomRef roomRef={roomRef} />
       <NoiseFilter />
       <CallDeviceSync
@@ -130,10 +134,13 @@ export default function CallLiveKitSession({
 function NoiseFilter() {
   const { setNoiseFilterEnabled } = useKrispNoiseFilter();
   const { microphoneTrack } = useLocalParticipant();
+  const [wanted, setWanted] = useState(() => noiseFilterEnabled());
+
+  useEffect(() => onNoiseFilterChange(setWanted), []);
 
   useEffect(() => {
-    if (microphoneTrack) setNoiseFilterEnabled(true);
-  }, [microphoneTrack, setNoiseFilterEnabled]);
+    if (microphoneTrack) setNoiseFilterEnabled(wanted).catch(() => {});
+  }, [microphoneTrack, setNoiseFilterEnabled, wanted]);
 
   return null;
 }
@@ -338,6 +345,36 @@ function JoinLeaveSounds() {
       room.off(RoomEvent.ParticipantConnected, onJoin);
       room.off(RoomEvent.ParticipantDisconnected, onLeave);
       if (joined) playSound("leave");
+    };
+  }, [room]);
+  return null;
+}
+
+// Assina a tela (e o som da tela) de cada pessoa só se você clicou em
+// Assistir nela (lib/watching.ts). O LiveKit assina tudo por padrão ao
+// entrar; aqui desassina na hora o que você não está assistindo.
+function ScreenWatchManager() {
+  const room = useRoomContext();
+  useEffect(() => {
+    function sync() {
+      room.remoteParticipants.forEach((p) => {
+        const want = isWatching(p.identity);
+        p.trackPublications.forEach((pub) => {
+          if (pub.source !== Track.Source.ScreenShare && pub.source !== Track.Source.ScreenShareAudio) return;
+          if (pub.isDesired !== want) pub.setSubscribed(want);
+        });
+      });
+    }
+    sync();
+    const off = onWatchingChange(sync);
+    room.on(RoomEvent.TrackPublished, sync);
+    room.on(RoomEvent.TrackSubscribed, sync);
+    room.on(RoomEvent.ParticipantConnected, sync);
+    return () => {
+      off();
+      room.off(RoomEvent.TrackPublished, sync);
+      room.off(RoomEvent.TrackSubscribed, sync);
+      room.off(RoomEvent.ParticipantConnected, sync);
     };
   }, [room]);
   return null;

@@ -185,6 +185,17 @@ do app** -- o resto é secundário.
     ou embaixo do canal de voz) → `MemberVolumeMenu`. Mesmo armazenamento do
     tile (`saveVolume(identity, ...)` + `useSavedVolume`), aplica na hora se
     a pessoa estiver na sua call (`setVolumeRoom`).
+  - **Assistir sob demanda** (`src/lib/watching.ts` + `ScreenWatchManager`
+    em `CallLiveKitSession`): tela de outra pessoa aparece como prévia com
+    "Assistir transmissão"; só então assina vídeo + som da tela. Botão de
+    olho cortado no tile pra parar de assistir. Destaque automático só pra
+    tela assistida (ou a sua).
+  - **Reconexão automática** (`handleDisconnected` em `CallProvider`): se a
+    call cai por motivo que não é sair/trocar/duplicado/removido, mantém o
+    canal, pega token novo e entra de novo (até 8 tentativas, espera
+    crescente até 15s). Mostra "Reconectando...".
+  - **Supressão de ruído (Krisp)**: sempre esteve ligada; agora tem toggle em
+    Voz e vídeo (`src/lib/noiseFilter.ts`, padrão ligado).
   - **Atalhos** (`src/lib/shortcuts.ts` + `ShortcutHandler`): mutar mic e
     ensurdecer, **qualquer tecla, sozinha ou com modificador** (ex.: "+"),
     sem padrão. Guardado como modificadores + `KeyboardEvent.code`

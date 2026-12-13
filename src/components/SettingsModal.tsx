@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell } from "lucide-react";
+import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell, AudioLines } from "lucide-react";
+import { noiseFilterEnabled, setNoiseFilterPref } from "@/lib/noiseFilter";
 import { playSound, setSoundsEnabled, soundsEnabled } from "@/lib/sounds";
 import { ShortcutsTab } from "@/components/ShortcutsTab";
 import { useCall, type DeviceKind } from "@/components/CallProvider";
@@ -247,6 +248,7 @@ function VoiceVideoTab() {
               </p>
             </div>
 
+            <NoiseFilterToggle />
             <SoundsToggle />
 
             <p className="text-[11px] text-muted md:col-span-2">
@@ -365,6 +367,57 @@ function SoundsToggle() {
       <span
         className={`relative h-5 w-9 shrink-0 rounded-full transition ${on ? "bg-secondary" : "bg-card-3"}`}
       >
+        <span
+          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${on ? "left-[18px]" : "left-0.5"}`}
+        />
+      </span>
+    </button>
+  );
+}
+
+function NoiseFilterToggle() {
+  const [on, setOn] = useState(() => noiseFilterEnabled());
+  return (
+    <ToggleRow
+      on={on}
+      onToggle={() => {
+        setOn(!on);
+        setNoiseFilterPref(!on);
+      }}
+      icon={<AudioLines className="h-4 w-4 text-muted" />}
+      title="Supressão de ruído no microfone"
+      hint="Corta teclado, ventilador e barulho de fundo. Desligue se a sua voz ficar cortando ou abafada."
+    />
+  );
+}
+
+function ToggleRow({
+  on,
+  onToggle,
+  icon,
+  title,
+  hint,
+}: {
+  on: boolean;
+  onToggle: () => void;
+  icon: React.ReactNode;
+  title: string;
+  hint?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-sm text-foreground transition hover:border-secondary/60 md:col-span-2"
+    >
+      <span className="flex items-start gap-2">
+        <span className="mt-0.5">{icon}</span>
+        <span>
+          {title}
+          {hint && <span className="block text-[11px] text-muted">{hint}</span>}
+        </span>
+      </span>
+      <span className={`relative h-5 w-9 shrink-0 rounded-full transition ${on ? "bg-secondary" : "bg-card-3"}`}>
         <span
           className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${on ? "left-[18px]" : "left-0.5"}`}
         />

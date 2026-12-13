@@ -391,7 +391,7 @@ function SectionTitle({
 }
 
 function VoiceConnectedBar() {
-  const { activeCall, connected, error, leaveCall } = useCall();
+  const { activeCall, connected, error, leaveCall, reconnecting } = useCall();
   const { setActiveChannel } = useLobby();
   if (!activeCall && !error) return null;
   return (
@@ -409,7 +409,9 @@ function VoiceConnectedBar() {
             ? "Falha na voz"
             : connected
               ? "Voz conectada"
-              : "Conectando..."}
+              : reconnecting
+                ? "Reconectando..."
+                : "Conectando..."}
         </p>
         <p className="truncate text-xs text-muted">
           {error ?? voiceName(activeCall?.roomId ?? null)}
@@ -656,7 +658,7 @@ function MemberRow({ member: m }: { member: Member }) {
 }
 
 function VoiceChannelView({ slug, name }: { slug: string; name: string }) {
-  const { activeCall, connected, error, joinCall } = useCall();
+  const { activeCall, connected, error, joinCall, reconnecting } = useCall();
   const { members } = useLobby();
   const here = activeCall?.roomId === slug;
   const inside = members.filter((m) => m.voice === slug);
@@ -679,7 +681,9 @@ function VoiceChannelView({ slug, name }: { slug: string; name: string }) {
           : `${inside.map((m) => m.name).join(", ")} ${inside.length === 1 ? "está" : "estão"} aqui.`}
       </p>
       {here && !error ? (
-        <p className="text-sm text-muted">Conectando...</p>
+        <p className="text-sm text-muted">
+          {reconnecting ? "A conexão caiu, voltando pra call..." : "Conectando..."}
+        </p>
       ) : (
         <button
           type="button"
