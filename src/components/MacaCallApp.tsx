@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 import { useLocalParticipant } from "@livekit/components-react";
 import {
@@ -18,6 +19,11 @@ import {
   Pencil,
   Signal,
   Paperclip,
+  MoreHorizontal,
+  Reply,
+  Trash2,
+  X,
+  FileText,
 } from "lucide-react";
 import { CallProvider, useCall } from "@/components/CallProvider";
 import {
@@ -25,6 +31,7 @@ import {
   useLobby,
   MESSAGE_MAX,
   type ChatMessage,
+  type ChatReply,
   type Member,
 } from "@/components/LobbyProvider";
 import { CallHeaderInfo, CallInterface, ScreensOnlyButton } from "@/components/CallStage";
@@ -33,10 +40,11 @@ import { ShortcutHandler } from "@/components/ShortcutHandler";
 import { MuteSounds } from "@/components/MuteSounds";
 import { useMemberVolumeMenu } from "@/components/MemberVolumeMenu";
 import { ChatAttachment } from "@/components/ChatAttachment";
-import { ATTACHMENT_MAX_BYTES } from "@/lib/attachments";
+import { ATTACHMENT_MAX_BYTES, formatSize } from "@/lib/attachments";
 import { Modal } from "@/components/Modal";
 import { PingIndicator, SignalBars } from "@/components/PingIndicator";
 import { avatarUrl } from "@/lib/avatar";
+import { useIsSpeakingId } from "@/lib/speaking";
 import { loadDisplayName, saveDisplayName } from "@/lib/identity";
 import {
   NAME_MAX,
@@ -249,8 +257,18 @@ function SharePresenceSync() {
   return null;
 }
 
-function Avatar({ identity, size = 32 }: { identity: string; size?: number }) {
+function Avatar({
+  identity,
+  size = 32,
+  ring = false,
+}: {
+  identity: string;
+  size?: number;
+  /** Acende o anel verde quando a pessoa fala (só quem está na mesma call). */
+  ring?: boolean;
+}) {
   const { avatarSeeds } = useLobby();
+  const speaking = useIsSpeakingId(identity);
   return (
     <Image
       src={avatarUrl(avatarSeeds[identity] ?? identity)}
@@ -258,7 +276,9 @@ function Avatar({ identity, size = 32 }: { identity: string; size?: number }) {
       width={size}
       height={size}
       unoptimized
-      className="shrink-0 rounded-full bg-card-3"
+      className={`shrink-0 rounded-full bg-card-3 transition-shadow duration-75 ${
+        ring && speaking ? "shadow-[0_0_0_2px_var(--color-secondary)]" : ""
+      }`}
       style={{ width: size, height: size }}
     />
   );
@@ -366,7 +386,7 @@ function VoiceMemberItem({ member: m }: { member: Member }) {
       onContextMenu={onContextMenu}
       className="flex items-center gap-2 rounded px-1.5 py-1 text-xs text-muted hover:bg-card-2/60"
     >
-      <Avatar identity={m.identity} size={20} />
+      <Avatar identity={m.identity} size={20} ring />
       <span className="truncate">{m.name}</span>
       <span className="ml-auto flex shrink-0 items-center gap-1">
         {m.sharing && (
@@ -463,7 +483,7 @@ function UserPanel() {
         className="group flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-card-2"
       >
         <div className="relative shrink-0">
-          <Avatar identity={localIdentity} size={32} />
+          <Avatar identity={localIdentity} size={32} ring />
           <span
             className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-card-3 ${
               lobbyConnected ? "bg-secondary" : "bg-muted"
@@ -709,7 +729,7 @@ function VoiceChannelView({ slug, name }: { slug: string; name: string }) {
 
 const URL_RE = /(https?:\/\/[^\s<]+)/g;
 
-function MessageText({ text }: { text: string }) {
+function MessageText({ text, editedAt }: { text: string; editedAt?: number }) {
   const parts = text.split(URL_RE);
   return (
     <p className="whitespace-pre-wrap break-words text-[15px] text-foreground">
@@ -728,6 +748,14 @@ function MessageText({ text }: { text: string }) {
           part
         ),
       )}
+      {editedAt && (
+        <span
+          className="ml-1 select-none text-[11px] text-muted"
+          title={`Editada: ${new Date(editedAt).toLocaleString("pt-BR")}`}
+        >
+          (editado)
+        </span>
+      )}
     </p>
   );
 }
@@ -742,25 +770,69 @@ function formatTime(ts: number) {
   return today ? `Hoje às ${time}` : `${d.toLocaleDateString("pt-BR")} ${time}`;
 }
 
+type PendingFile = { key: string; file: File; url: string | null };
+
+const MAX_PENDING = 10;
+
 function TextChannel({ slug, name }: { slug: string; name: string }) {
-  const { messages, send, sendFile, connected } = useLobby();
-  const list = messages[slug] ?? [];
+  const { messages, send, editMessage, deleteMessage, connected, localIdentity } = useLobby();
+  const all = messages[slug];
+  const list = useMemo(() => (all ?? []).filter((m) => !m.deleted), [all]);
+  const byId = useMemo(() => new Map((all ?? []).map((m) => [m.id, m])), [all]);
   const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState<PendingFile[]>([]);
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<ChatMessage | null>(null);
+  const [highlight, setHighlight] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const pendingRef = useRef(pending);
+  useEffect(() => {
+    pendingRef.current = pending;
+  }, [pending]);
 
-  // Anexar (botão), arrastar e soltar, ou colar print com Ctrl+V.
-  function sendFiles(files: FileList | File[]) {
+  // Libera as prévias quando sai do canal.
+  useEffect(
+    () => () => {
+      for (const p of pendingRef.current) if (p.url) URL.revokeObjectURL(p.url);
+    },
+    [],
+  );
+
+  // Anexar (botão), arrastar e soltar, ou Ctrl+V: vira prévia, só vai no Enter.
+  function addFiles(files: FileList | File[]) {
     setFileError(null);
+    const ok: PendingFile[] = [];
     for (const f of Array.from(files)) {
       if (f.size > ATTACHMENT_MAX_BYTES) {
-        setFileError(`"${f.name}" passa de 10 MB.`);
+        setFileError(`"${f.name || "print"}" passa de 10 MB.`);
         continue;
       }
-      sendFile(slug, f).catch(() => setFileError(`Não deu pra enviar "${f.name}".`));
+      ok.push({
+        key: crypto.randomUUID(),
+        file: f,
+        url: f.type.startsWith("image/") ? URL.createObjectURL(f) : null,
+      });
     }
+    setPending((prev) => {
+      const next = [...prev, ...ok];
+      for (const p of next.slice(MAX_PENDING)) if (p.url) URL.revokeObjectURL(p.url);
+      if (next.length > MAX_PENDING) setFileError(`Até ${MAX_PENDING} anexos por vez.`);
+      return next.slice(0, MAX_PENDING);
+    });
+    inputRef.current?.focus();
+  }
+
+  function removePending(key: string) {
+    setPending((prev) => {
+      const gone = prev.find((p) => p.key === key);
+      if (gone?.url) URL.revokeObjectURL(gone.url);
+      return prev.filter((p) => p.key !== key);
+    });
   }
 
   useEffect(() => {
@@ -768,9 +840,40 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
   }, [list.length, slug]);
 
   function submit() {
-    if (!draft.trim()) return;
-    send(slug, draft);
+    if (!draft.trim() && pending.length === 0) return;
+    const files = pending.map((p) => p.file);
+    // As prévias já foram pra mensagem (guardadas à parte), pode liberar.
+    for (const p of pending) if (p.url) URL.revokeObjectURL(p.url);
+    setPending([]);
+    setFileError(null);
+    send(slug, draft, { files, replyTo }).catch(() =>
+      setFileError("Não deu pra enviar tudo. Confere a conexão."),
+    );
     setDraft("");
+    setReplyTo(null);
+  }
+
+  function startReply(m: ChatMessage) {
+    setEditingId(null);
+    setReplyTo(m);
+    inputRef.current?.focus();
+  }
+
+  function jumpTo(id: string) {
+    const el = document.getElementById(`msg-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    setHighlight(id);
+    setTimeout(() => setHighlight((h) => (h === id ? null : h)), 1600);
+  }
+
+  function saveEdit(m: ChatMessage, text: string) {
+    setEditingId(null);
+    if (!text.trim() && !m.file) {
+      setToDelete(m);
+      return;
+    }
+    if (text.trim() !== m.text) editMessage(slug, m.id, text);
   }
 
   return (
@@ -789,12 +892,12 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
         if (!e.dataTransfer.files.length) return;
         e.preventDefault();
         setDragging(false);
-        sendFiles(e.dataTransfer.files);
+        addFiles(e.dataTransfer.files);
       }}
     >
       {dragging && (
         <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10 text-lg font-bold text-accent">
-          Solte pra enviar em #{name}
+          Solte pra anexar em #{name}
         </div>
       )}
       <div className="scroll-hover min-h-0 flex-1 overflow-y-auto px-4 py-4">
@@ -813,7 +916,25 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
           </div>
         ) : (
           list.map((m, i) => (
-            <MessageRow key={m.id} msg={m} prev={list[i - 1]} />
+            <MessageRow
+              key={m.id}
+              msg={m}
+              prev={list[i - 1]}
+              own={m.from === localIdentity}
+              original={m.replyTo ? byId.get(m.replyTo.id) : undefined}
+              editing={editingId === m.id}
+              highlighted={highlight === m.id}
+              onReply={() => startReply(m)}
+              onEdit={() => {
+                setEditingId(m.id);
+              }}
+              onDelete={(skipConfirm) =>
+                skipConfirm ? deleteMessage(slug, m.id) : setToDelete(m)
+              }
+              onSaveEdit={(text) => saveEdit(m, text)}
+              onCancelEdit={() => setEditingId(null)}
+              onJump={jumpTo}
+            />
           ))
         )}
         <div ref={endRef} />
@@ -826,75 +947,411 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
         className="shrink-0 px-4 pb-5"
       >
         {fileError && <p className="mb-1.5 text-xs text-danger">{fileError}</p>}
-        <div className="flex items-start gap-2 rounded-lg bg-card-2 pl-2">
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          title="Enviar arquivo ou imagem (até 10 MB)"
-          aria-label="Enviar arquivo"
-          className="mt-2 rounded-full p-1.5 text-muted transition hover:bg-card-3 hover:text-accent"
-        >
-          <Paperclip className="h-5 w-5" />
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => {
-            if (e.target.files?.length) sendFiles(e.target.files);
-            e.target.value = "";
-          }}
-        />
-        <textarea
-          onPaste={(e) => {
-            const files = Array.from(e.clipboardData.files);
-            if (files.length > 0) {
-              e.preventDefault();
-              sendFiles(files);
-            }
-          }}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-          maxLength={MESSAGE_MAX}
-          rows={1}
-          placeholder={connected ? `Conversar em #${name}` : "Conectando..."}
-          className="max-h-40 w-full resize-none bg-transparent py-3 pr-4 text-[15px] text-foreground outline-none placeholder:text-muted"
-        />
+        <div className="rounded-lg bg-card-2">
+          {replyTo && (
+            <div className="flex items-center gap-2 rounded-t-lg bg-card-3/50 px-4 py-2 text-sm text-muted">
+              <span className="min-w-0 flex-1 truncate">
+                Respondendo a <span className="font-semibold text-accent">{replyTo.name}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setReplyTo(null)}
+                aria-label="Cancelar resposta"
+                title="Cancelar resposta (Esc)"
+                className="rounded-full p-0.5 text-muted transition hover:text-accent"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          {pending.length > 0 && (
+            <div className="flex gap-3 overflow-x-auto border-b border-border/60 px-3 pb-3 pt-4">
+              {pending.map((p) => (
+                <div key={p.key} className="relative w-40 shrink-0 rounded-lg bg-card-3 p-2">
+                  {p.url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={p.url} alt={p.file.name} className="h-28 w-full rounded object-cover" />
+                  ) : (
+                    <div className="flex h-28 items-center justify-center rounded bg-card-2">
+                      <FileText className="h-12 w-12 text-primary" />
+                    </div>
+                  )}
+                  <p className="mt-1.5 truncate text-xs text-foreground" title={p.file.name}>
+                    {p.file.name || "print.png"}
+                  </p>
+                  <p className="text-[11px] text-muted">{formatSize(p.file.size)}</p>
+                  <button
+                    type="button"
+                    onClick={() => removePending(p.key)}
+                    aria-label="Remover anexo"
+                    title="Remover anexo"
+                    className="absolute -right-2 -top-2 rounded-full border border-border bg-card p-1 text-muted shadow transition hover:text-danger"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex items-start gap-2 pl-2">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Anexar arquivo ou imagem (até 10 MB)"
+              aria-label="Anexar arquivo"
+              className="mt-2 rounded-full p-1.5 text-muted transition hover:bg-card-3 hover:text-accent"
+            >
+              <Paperclip className="h-5 w-5" />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                if (e.target.files?.length) addFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <textarea
+              ref={inputRef}
+              onPaste={(e) => {
+                const files = Array.from(e.clipboardData.files);
+                if (files.length > 0) {
+                  e.preventDefault();
+                  addFiles(files);
+                }
+              }}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  submit();
+                } else if (e.key === "Escape" && replyTo) {
+                  e.preventDefault();
+                  setReplyTo(null);
+                } else if (e.key === "ArrowUp" && !draft && pending.length === 0) {
+                  // Seta pra cima com a caixa vazia edita sua última mensagem.
+                  const last = [...list].reverse().find((m) => m.from === localIdentity);
+                  if (last) {
+                    e.preventDefault();
+                    setEditingId(last.id);
+                  }
+                }
+              }}
+              maxLength={MESSAGE_MAX}
+              rows={1}
+              placeholder={connected ? `Conversar em #${name}` : "Conectando..."}
+              className="max-h-40 w-full resize-none bg-transparent py-3 pr-4 text-[15px] text-foreground outline-none placeholder:text-muted"
+            />
+          </div>
         </div>
       </form>
+      {toDelete && (
+        <DeleteMessageDialog
+          msg={toDelete}
+          onCancel={() => setToDelete(null)}
+          onConfirm={() => {
+            deleteMessage(slug, toDelete.id);
+            setToDelete(null);
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function MessageRow({ msg, prev }: { msg: ChatMessage; prev?: ChatMessage }) {
-  const grouped =
-    prev && prev.from === msg.from && msg.ts - prev.ts < 5 * 60 * 1000;
-  if (grouped) {
-    return (
-      <div className="pl-14 hover:bg-card-3/20">
-        {msg.text && <MessageText text={msg.text} />}
-        {msg.file && <ChatAttachment file={msg.file} />}
-      </div>
-    );
-  }
-  return (
-    <div className="mt-4 flex gap-4 hover:bg-card-3/20">
-      <Avatar identity={msg.from} size={40} />
-      <div className="min-w-0">
-        <p className="flex items-baseline gap-2">
-          <span className="font-semibold text-accent">{msg.name}</span>
-          <span className="text-xs text-muted">{formatTime(msg.ts)}</span>
+function DeleteMessageDialog({
+  msg,
+  onCancel,
+  onConfirm,
+}: {
+  msg: ChatMessage;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return createPortal(
+    <Modal onClose={onCancel}>
+      <h2 className="text-lg font-bold text-accent">Apagar mensagem</h2>
+      <p className="mt-1 text-sm text-muted">
+        Ela some pra todo mundo que está online.
+      </p>
+      <div className="mt-3 max-h-40 overflow-hidden rounded-lg bg-card-3 p-3 text-sm text-foreground">
+        <span className="font-semibold text-accent">{msg.name}</span>
+        <p className="line-clamp-4 whitespace-pre-wrap break-words">
+          {msg.text || msg.file?.name}
         </p>
-        {msg.text && <MessageText text={msg.text} />}
-        {msg.file && <ChatAttachment file={msg.file} />}
       </div>
+      <p className="mt-2 text-xs text-muted">
+        Dica: segure Shift ao clicar em Apagar pra pular esta confirmação.
+      </p>
+      <div className="mt-4 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-lg px-4 py-2 text-sm font-semibold text-foreground hover:underline"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          autoFocus
+          onClick={onConfirm}
+          className="rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110"
+        >
+          Apagar
+        </button>
+      </div>
+    </Modal>,
+    document.body,
+  );
+}
+
+function MessageRow({
+  msg,
+  prev,
+  own,
+  original,
+  editing,
+  highlighted,
+  onReply,
+  onEdit,
+  onDelete,
+  onSaveEdit,
+  onCancelEdit,
+  onJump,
+}: {
+  msg: ChatMessage;
+  prev?: ChatMessage;
+  own: boolean;
+  original?: ChatMessage;
+  editing: boolean;
+  highlighted: boolean;
+  onReply: () => void;
+  onEdit: () => void;
+  onDelete: (skipConfirm: boolean) => void;
+  onSaveEdit: (text: string) => void;
+  onCancelEdit: () => void;
+  onJump: (id: string) => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const grouped =
+    !msg.replyTo && prev && prev.from === msg.from && msg.ts - prev.ts < 5 * 60 * 1000;
+  return (
+    <div
+      id={`msg-${msg.id}`}
+      className={`group relative -mx-4 px-4 py-0.5 transition-colors ${
+        highlighted ? "bg-primary/15" : editing || menuOpen ? "bg-card-3/30" : "hover:bg-card-3/20"
+      } ${grouped ? "" : "mt-4"}`}
+    >
+      {msg.replyTo && <ReplyPreview reply={msg.replyTo} original={original} onJump={onJump} />}
+      <div className="flex gap-4">
+        {grouped ? (
+          <span className="w-10 shrink-0 pt-1 text-right text-[10px] text-muted opacity-0 group-hover:opacity-100">
+            {new Date(msg.ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+          </span>
+        ) : (
+          <Avatar identity={msg.from} size={40} />
+        )}
+        <div className="min-w-0 flex-1">
+          {!grouped && (
+            <p className="flex items-baseline gap-2">
+              <span className="font-semibold text-accent">{msg.name}</span>
+              <span className="text-xs text-muted">{formatTime(msg.ts)}</span>
+            </p>
+          )}
+          {editing ? (
+            <EditBox initial={msg.text} onSave={onSaveEdit} onCancel={onCancelEdit} />
+          ) : (
+            msg.text && <MessageText text={msg.text} editedAt={msg.editedAt} />
+          )}
+          {msg.file && <ChatAttachment file={msg.file} />}
+        </div>
+      </div>
+      {!editing && (
+        <MessageMenu
+          own={own}
+          open={menuOpen}
+          setOpen={setMenuOpen}
+          onReply={onReply}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      )}
+    </div>
+  );
+}
+
+function ReplyPreview({
+  reply,
+  original,
+  onJump,
+}: {
+  reply: ChatReply;
+  original?: ChatMessage;
+  onJump: (id: string) => void;
+}) {
+  const gone = original?.deleted;
+  const text = original && !gone ? original.text || original.file?.name || "" : reply.text;
+  return (
+    <div className="relative mb-0.5 ml-14 flex items-center gap-1.5 text-sm text-muted">
+      <span
+        aria-hidden
+        className="absolute -left-9 top-2.5 h-2.5 w-8 rounded-tl-md border-l-2 border-t-2 border-muted/40"
+      />
+      {gone ? (
+        <span className="italic">A mensagem original foi apagada</span>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onJump(reply.id)}
+          className="flex min-w-0 items-center gap-1.5 hover:text-foreground"
+          title="Ir pra mensagem"
+        >
+          <Avatar identity={reply.from} size={16} />
+          <span className="shrink-0 font-semibold text-accent/90">{reply.name}</span>
+          <span className="truncate">{text || "Anexo"}</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+function EditBox({
+  initial,
+  onSave,
+  onCancel,
+}: {
+  initial: string;
+  onSave: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState(initial);
+  return (
+    <div className="mt-1">
+      <textarea
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onFocus={(e) => {
+          const len = e.target.value.length;
+          e.target.setSelectionRange(len, len);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            onSave(text);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            onCancel();
+          }
+        }}
+        maxLength={MESSAGE_MAX}
+        rows={Math.min(8, Math.max(1, text.split("\n").length))}
+        className="w-full resize-none rounded-lg bg-card-2 px-3 py-2 text-[15px] text-foreground outline-none"
+      />
+      <p className="text-xs text-muted">
+        Esc pra{" "}
+        <button type="button" onClick={onCancel} className="text-primary hover:underline">
+          cancelar
+        </button>{" "}
+        · Enter pra{" "}
+        <button type="button" onClick={() => onSave(text)} className="text-primary hover:underline">
+          salvar
+        </button>
+      </p>
+    </div>
+  );
+}
+
+function MessageMenu({
+  own,
+  open,
+  setOpen,
+  onReply,
+  onEdit,
+  onDelete,
+}: {
+  own: boolean;
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  onReply: () => void;
+  onEdit: () => void;
+  onDelete: (skipConfirm: boolean) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDown(e: MouseEvent) {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, setOpen]);
+
+  const item =
+    "flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-sm transition";
+  return (
+    <div
+      ref={ref}
+      className={`absolute right-3 -top-3 z-20 ${open ? "" : "opacity-0 group-hover:opacity-100"}`}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-label="Mais opções"
+        title="Mais opções"
+        className="rounded-md border border-border bg-card p-1 text-muted shadow transition hover:text-accent"
+      >
+        <MoreHorizontal className="h-5 w-5" />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 w-44 rounded-lg border border-border bg-card-3 p-1.5 shadow-xl">
+          <button
+            type="button"
+            className={`${item} text-foreground hover:bg-primary hover:text-white`}
+            onClick={() => {
+              setOpen(false);
+              onReply();
+            }}
+          >
+            <Reply className="h-4 w-4" /> Responder
+          </button>
+          {own && (
+            <button
+              type="button"
+              className={`${item} text-foreground hover:bg-primary hover:text-white`}
+              onClick={() => {
+                setOpen(false);
+                onEdit();
+              }}
+            >
+              <Pencil className="h-4 w-4" /> Editar
+            </button>
+          )}
+          {own && (
+            <button
+              type="button"
+              className={`${item} text-danger hover:bg-danger hover:text-white`}
+              onClick={(e) => {
+                setOpen(false);
+                onDelete(e.shiftKey);
+              }}
+            >
+              <Trash2 className="h-4 w-4" /> Apagar
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

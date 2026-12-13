@@ -73,6 +73,19 @@ do app** -- o resto é secundário.
     cheia ao clicar) ou cartão de download. **Só quem está online na hora
     recebe**: o histórico repassa só a mensagem, então quem chega depois vê
     "não disponível". Sem servidor de arquivos de propósito.
+    Anexar (clipe, arrastar ou Ctrl+V) só põe o arquivo numa prévia acima da
+    caixa (dá pra tirar no X e escrever junto); vai no Enter. Vários anexos
+    = uma mensagem por anexo, o texto vai no primeiro.
+  - **Responder / Editar / Apagar**: 3 pontinhos no hover da mensagem.
+    Responder guarda em `replyTo` uma cópia curta da original (nome, texto),
+    mostrada em cima da mensagem; clique pula pra original. Editar e apagar
+    vão pelo tópico `mc-edit` (`{kind:"edit"|"delete", channel, id}`) e só
+    valem se `from` da mensagem == identity de quem mandou o evento. Editada
+    ganha `editedAt` "(editado)"; apagada vira lápide (`deleted: true`, sem
+    texto/anexo, escondida) pra o histórico de quem estava offline não
+    ressuscitar: no `merge`, a versão apagada ou com `editedAt` maior vence.
+    Seta pra cima com a caixa vazia edita a última mensagem sua; Shift ao
+    apagar pula a confirmação.
 - **Ordem dos providers importa**: `LobbyProvider` > `CallProvider` >
   `AppShell`. O `CallProvider` troca a árvore dos filhos ao entrar/sair da
   call (embrulha em `<LiveKitRoom>`), o que **remonta** tudo abaixo dele --
@@ -82,6 +95,8 @@ do app** -- o resto é secundário.
   a presença ao reconectar.
 
 ## Voz e tela (LiveKit)
+
+- **Quem está falando** (`lib/speaking.ts` + `SpeakingTracker.tsx`): dentro da call, mede o áudio de cada um (`useFastSpeaking`) e guarda num store global. A barra lateral (lista do canal de voz), o painel do usuário (`Avatar ring`) e o overlay leem dele. Só dá pra saber de quem está na mesma call que você.
 
 - `CallProvider` (estado da call, `joinCall`/`leaveCall`, mic, ensurdecer,
   dispositivos, qualidade) + `CallLiveKitSession` (a `<LiveKitRoom>` em si,

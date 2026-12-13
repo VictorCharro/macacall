@@ -51,7 +51,18 @@ export type ChatMessage = {
   name: string;
   /** Arquivo/print anexado (os bytes vão à parte, ver lib/attachments.ts). */
   file?: ChatFile;
+  /** Mensagem respondida (cópia curta, caso a original não esteja aqui). */
+  replyTo?: ChatReply;
+  /** Quando foi editada pela última vez. */
+  editedAt?: number;
+  /** Apagada: fica como "lápide" pra o histórico dos outros não ressuscitar. */
+  deleted?: boolean;
 };
+
+export type ChatReply = { id: string; name: string; from: string; text: string };
+
+/** Extras de uma mensagem nova: anexos e resposta. */
+export type SendExtras = { files?: File[]; replyTo?: ChatMessage | null };
 
 export type Member = {
   identity: string;
@@ -85,9 +96,12 @@ type LobbyValue = {
   unread: Record<string, number>;
   activeChannel: string;
   setActiveChannel: (slug: string) => void;
-  send: (channel: string, text: string) => void;
-  /** Manda um arquivo/print (até 10 MB) pro canal. Lança erro se passar. */
-  sendFile: (channel: string, file: File) => Promise<void>;
+  /** Manda texto e/ou anexos (até 10 MB cada), opcionalmente respondendo. */
+  send: (channel: string, text: string, extras?: SendExtras) => Promise<void>;
+  /** Edita o texto de uma mensagem sua. */
+  editMessage: (channel: string, id: string, text: string) => void;
+  /** Apaga uma mensagem sua (pra todo mundo online). */
+  deleteMessage: (channel: string, id: string) => void;
   setPresence: (presence: Partial<Presence>) => void;
   rename: (name: string) => void;
   /** Semente do avatar de cada pessoa online (identity → semente). */
@@ -107,6 +121,8 @@ export function useLobby() {
 const CHAT_TOPIC = "mc-chat";
 const HISTORY_TOPIC = "mc-history";
 const FILE_TOPIC = "mc-file";
+const EDIT_TOPIC = "mc-edit";
+const REPLY_SNIPPET = 200;
 const STORAGE_KEY = "macacall-chat";
 const PER_CHANNEL = 150;
 export const MESSAGE_MAX = 2000;
@@ -131,8 +147,66 @@ function isChatMessage(m: unknown): m is ChatMessage {
     typeof x.from === "string" &&
     typeof x.name === "string" &&
     x.text.length <= MESSAGE_MAX &&
-    (x.file === undefined || isChatFile(x.file))
+    (x.file === undefined || isChatFile(x.file)) &&
+    (x.replyTo === undefined || isChatReply(x.replyTo)) &&
+    (x.editedAt === undefined || typeof x.editedAt === "number") &&
+    (x.deleted === undefined || typeof x.deleted === "boolean")
   );
+}
+
+function isChatReply(r: unknown): r is ChatReply {
+  if (!r || typeof r !== "object") return false;
+  const x = r as Record<string, unknown>;
+  return (
+    typeof x.id === "string" &&
+    typeof x.name === "string" &&
+    typeof x.from === "string" &&
+    typeof x.text === "string" &&
+    x.text.length <= REPLY_SNIPPET
+  );
+}
+
+/** Versão "mais nova" de uma mesma mensagem: apagada > editada depois. */
+function isNewer(a: ChatMessage, b: ChatMessage) {
+  if (a.deleted !== b.deleted) return !!a.deleted;
+  return (a.editedAt ?? 0) > (b.editedAt ?? 0);
+}
+
+type EditEvent =
+  | { kind: "edit"; channel: string; id: string; text: string; at: number }
+  | { kind: "delete"; channel: string; id: string };
+
+function isEditEvent(e: unknown): e is EditEvent {
+  if (!e || typeof e !== "object") return false;
+  const x = e as Record<string, unknown>;
+  if (typeof x.channel !== "string" || typeof x.id !== "string") return false;
+  if (x.kind === "delete") return true;
+  return (
+    x.kind === "edit" &&
+    typeof x.text === "string" &&
+    x.text.length <= MESSAGE_MAX &&
+    typeof x.at === "number"
+  );
+}
+
+/** Aplica uma edição/remoção, só se a mensagem for de quem mandou o evento. */
+function applyEdit(
+  prev: Record<string, ChatMessage[]>,
+  ev: EditEvent,
+  author: string,
+): Record<string, ChatMessage[]> {
+  const list = prev[ev.channel];
+  if (!list) return prev;
+  const idx = list.findIndex((m) => m.id === ev.id);
+  if (idx < 0 || list[idx].from !== author || list[idx].deleted) return prev;
+  const old = list[idx];
+  const updated: ChatMessage =
+    ev.kind === "delete"
+      ? { ...old, text: "", file: undefined, replyTo: undefined, deleted: true }
+      : { ...old, text: ev.text, editedAt: ev.at };
+  const nextList = [...list];
+  nextList[idx] = updated;
+  return { ...prev, [ev.channel]: nextList };
 }
 
 function isChatFile(f: unknown): f is ChatFile {
@@ -159,7 +233,17 @@ function merge(
   const touched = new Set<string>();
   for (const msg of incoming) {
     const list = next[msg.channel] ?? [];
-    if (list.some((m) => m.id === msg.id)) continue;
+    const idx = list.findIndex((m) => m.id === msg.id);
+    if (idx >= 0) {
+      // Já tem: só troca se a que chegou for edição/remoção mais nova.
+      if (list[idx].from === msg.from && isNewer(msg, list[idx])) {
+        const copy = [...list];
+        copy[idx] = msg;
+        next[msg.channel] = copy;
+        touched.add(msg.channel);
+      }
+      continue;
+    }
     next[msg.channel] = [...list, msg];
     touched.add(msg.channel);
   }
@@ -262,6 +346,14 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
         // transferência quebrou: fica sem o arquivo
       }
     });
+    room.registerTextStreamHandler(EDIT_TOPIC, async (reader, info) => {
+      try {
+        const ev = await readJson(reader);
+        if (isEditEvent(ev)) setMessages((prev) => applyEdit(prev, ev, info.identity));
+      } catch {
+        // evento quebrado: ignora
+      }
+    });
     room.registerTextStreamHandler(HISTORY_TOPIC, async (reader) => {
       try {
         const list = await readJson(reader);
@@ -361,6 +453,7 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(retry);
       room.unregisterTextStreamHandler(CHAT_TOPIC);
       room.unregisterTextStreamHandler(HISTORY_TOPIC);
+      room.unregisterTextStreamHandler(EDIT_TOPIC);
       room.unregisterByteStreamHandler(FILE_TOPIC);
       room.removeAllListeners();
       void room.disconnect();
@@ -381,48 +474,12 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
     setUnread((prev) => (prev[slug] ? { ...prev, [slug]: 0 } : prev));
   }, []);
 
-  const send = useCallback(
-    (channel: string, raw: string) => {
-      const text = raw.trim().slice(0, MESSAGE_MAX);
-      if (!text) return;
-      const msg: ChatMessage = {
-        id: crypto.randomUUID(),
-        channel,
-        text,
-        ts: Date.now(),
-        from: localIdentity,
-        name: room.localParticipant.name || loadDisplayName() || "Macaco",
-      };
-      receive([msg], false);
-      if (room.state === ConnectionState.Connected) {
-        room.localParticipant.sendText(JSON.stringify(msg), { topic: CHAT_TOPIC }).catch(() => {});
-      }
-    },
-    [room, receive, localIdentity],
-  );
-
-  const sendFile = useCallback(
-    async (channel: string, file: File) => {
-      if (file.size > ATTACHMENT_MAX_BYTES) throw new Error("Arquivo maior que 10 MB.");
-      const id = crypto.randomUUID();
-      const mime = file.type || "application/octet-stream";
-      const msg: ChatMessage = {
-        id: crypto.randomUUID(),
-        channel,
-        text: "",
-        ts: Date.now(),
-        from: localIdentity,
-        name: room.localParticipant.name || loadDisplayName() || "Macaco",
-        file: { id, name: (file.name || "print.png").slice(0, 200), size: file.size, mime },
-      };
-      storeAttachment(id, file);
-      receive([msg], false);
-      if (room.state !== ConnectionState.Connected) return;
-      await room.localParticipant.sendText(JSON.stringify(msg), { topic: CHAT_TOPIC }).catch(() => {});
+  const streamFile = useCallback(
+    async (file: File, id: string, name: string, mime: string) => {
       // Bytes vão no lobby (não na conexão da call), em pedaços de 64 KB.
       const writer = await room.localParticipant.streamBytes({
         topic: FILE_TOPIC,
-        name: msg.file!.name,
+        name,
         mimeType: mime,
         totalSize: file.size,
         attributes: { fileId: id },
@@ -433,7 +490,87 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       }
       await writer.close();
     },
-    [room, receive, localIdentity],
+    [room],
+  );
+
+  const send = useCallback(
+    async (channel: string, raw: string, extras: SendExtras = {}) => {
+      const text = raw.trim().slice(0, MESSAGE_MAX);
+      const files = (extras.files ?? []).filter((f) => f.size <= ATTACHMENT_MAX_BYTES);
+      if (!text && files.length === 0) return;
+      const r = extras.replyTo;
+      const replyTo: ChatReply | undefined = r
+        ? {
+            id: r.id,
+            name: r.name,
+            from: r.from,
+            text: (r.text || (r.file ? r.file.name : "")).slice(0, REPLY_SNIPPET),
+          }
+        : undefined;
+      const name = room.localParticipant.name || loadDisplayName() || "Macaco";
+      const now = Date.now();
+      const base = { channel, from: localIdentity, name };
+      // Texto vai junto com o 1º anexo; os outros anexos vão em seguida.
+      const out: { msg: ChatMessage; file?: File }[] =
+        files.length === 0
+          ? [{ msg: { ...base, id: crypto.randomUUID(), text, ts: now, replyTo } }]
+          : files.map((file, i) => ({
+              file,
+              msg: {
+                ...base,
+                id: crypto.randomUUID(),
+                text: i === 0 ? text : "",
+                ts: now + i,
+                replyTo: i === 0 ? replyTo : undefined,
+                file: {
+                  id: crypto.randomUUID(),
+                  name: (file.name || "print.png").slice(0, 200),
+                  size: file.size,
+                  mime: (file.type || "application/octet-stream").slice(0, 100),
+                },
+              },
+            }));
+      for (const { msg, file } of out) if (file && msg.file) storeAttachment(msg.file.id, file);
+      receive(
+        out.map((o) => o.msg),
+        false,
+      );
+      if (room.state !== ConnectionState.Connected) return;
+      let failed = false;
+      for (const { msg, file } of out) {
+        try {
+          await room.localParticipant.sendText(JSON.stringify(msg), { topic: CHAT_TOPIC });
+          if (file && msg.file) await streamFile(file, msg.file.id, msg.file.name, msg.file.mime);
+        } catch {
+          failed = true;
+        }
+      }
+      if (failed) throw new Error("Não deu pra enviar tudo.");
+    },
+    [room, receive, localIdentity, streamFile],
+  );
+
+  const sendEdit = useCallback(
+    (ev: EditEvent) => {
+      setMessages((prev) => applyEdit(prev, ev, localIdentity));
+      if (room.state === ConnectionState.Connected) {
+        room.localParticipant.sendText(JSON.stringify(ev), { topic: EDIT_TOPIC }).catch(() => {});
+      }
+    },
+    [room, localIdentity],
+  );
+
+  const editMessage = useCallback(
+    (channel: string, id: string, raw: string) => {
+      const text = raw.trim().slice(0, MESSAGE_MAX);
+      sendEdit({ kind: "edit", channel, id, text, at: Date.now() });
+    },
+    [sendEdit],
+  );
+
+  const deleteMessage = useCallback(
+    (channel: string, id: string) => sendEdit({ kind: "delete", channel, id }),
+    [sendEdit],
   );
 
   const setPresence = useCallback(
@@ -486,7 +623,8 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       activeChannel,
       setActiveChannel,
       send,
-      sendFile,
+      editMessage,
+      deleteMessage,
       setPresence,
       rename,
       avatarSeeds,
@@ -504,7 +642,8 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       activeChannel,
       setActiveChannel,
       send,
-      sendFile,
+      editMessage,
+      deleteMessage,
       setPresence,
       rename,
     ],

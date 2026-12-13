@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useIsSpeaking, useParticipants } from "@livekit/components-react";
-import type { Participant } from "livekit-client";
+import { useParticipants } from "@livekit/components-react";
 import { useLobby } from "@/components/LobbyProvider";
 import { avatarUrl } from "@/lib/avatar";
-import { useFastSpeaking } from "@/lib/useFastSpeaking";
+import { isSpeakingId, onSpeakingChange } from "@/lib/speaking";
 import {
   desktopOverlay,
   loadOverlaySettings,
@@ -23,12 +22,15 @@ export function OverlaySync() {
   const participants = useParticipants();
   const { members, avatarSeeds } = useLobby();
   const [settings, setSettings] = useState(() => loadOverlaySettings());
-  const speakingRef = useRef(new Map<string, boolean>());
   const [speakingVersion, setSpeakingVersion] = useState(0);
   const lastSent = useRef("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => onOverlaySettingsChange(setSettings), []);
+  useEffect(() => {
+    if (!overlay) return;
+    return onSpeakingChange(() => setSpeakingVersion((v) => v + 1));
+  }, [overlay]);
 
   useEffect(() => {
     if (!overlay) return;
@@ -39,7 +41,7 @@ export function OverlaySync() {
         id: p.identity,
         name: p.name || p.identity,
         avatar: avatarUrl(avatarSeeds[p.identity] ?? p.identity),
-        speaking: speakingRef.current.get(p.identity) ?? false,
+        speaking: isSpeakingId(p.identity),
         muted: m?.micMuted ?? false,
         deafened: m?.deafened ?? false,
       };
@@ -62,39 +64,5 @@ export function OverlaySync() {
     };
   }, []);
 
-  if (!overlay) return null;
-  return (
-    <>
-      {participants.map((p) => (
-        <SpeakingProbe
-          key={p.identity}
-          participant={p}
-          onChange={(speaking) => {
-            if (speakingRef.current.get(p.identity) === speaking) return;
-            speakingRef.current.set(p.identity, speaking);
-            setSpeakingVersion((v) => v + 1);
-          }}
-        />
-      ))}
-    </>
-  );
-}
-
-function SpeakingProbe({
-  participant,
-  onChange,
-}: {
-  participant: Participant;
-  onChange: (speaking: boolean) => void;
-}) {
-  const server = useIsSpeaking(participant);
-  const speaking = useFastSpeaking(participant, server);
-  const cb = useRef(onChange);
-  useEffect(() => {
-    cb.current = onChange;
-  });
-  useEffect(() => {
-    cb.current(speaking);
-  }, [speaking]);
   return null;
 }
