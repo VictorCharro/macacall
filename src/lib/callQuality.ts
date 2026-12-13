@@ -105,7 +105,14 @@ function getQualityPreset(quality: VideoQuality) {
 export function buildRoomOptions(quality: VideoQuality): RoomOptions {
   const preset = getQualityPreset(quality);
   return {
-    adaptiveStream: true,
+    // adaptiveStream desligado: ele escolhe a camada do vídeo pelo tamanho
+    // do quadro na tela de quem assiste, então uma tela 1080p num quadro de
+    // ~1000px vinha na camada de 540p (borrada) -- e o dynacast ainda
+    // desligava a camada 1080p de quem transmite porque ninguém pedia.
+    // Sem ele, quem assiste pede a melhor camada e o servidor só desce se a
+    // internet de quem assiste não aguentar. Tela não assistida nem é
+    // assinada (lib/watching.ts), então não gasta à toa.
+    adaptiveStream: false,
     dynacast: true,
     // Áudio de quem fala/transmite passa por um GainNode (Web Audio) em vez
     // do <audio>.volume, que trava em 100%: é o que deixa subir até 200%.

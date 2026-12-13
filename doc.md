@@ -164,6 +164,11 @@ do app** -- o resto é secundário.
   - **Volume até 200%**: a sala usa `webAudioMix: true` (`callQuality.ts`),
     então o volume vira um GainNode; `<StartAudio>` aparece se o navegador
     bloquear o som. `MAX_VOLUME = 2` em `volumes.ts`.
+  - **`adaptiveStream: false`** (`buildRoomOptions`): com ele ligado a tela
+    1080p vinha em 540p pra quem assistia (camada escolhida pelo tamanho do
+    quadro) e o dynacast desligava a camada cheia de quem transmite. Achado
+    em 13/12: painel do Macaco mostrava 960×540 sem nenhum limite, upload
+    de 348 Mbps.
   - **H264 pela placa de vídeo: ainda não resolvido.** No PC do Macaco o
     codificador é OpenH264 (processador). Tentamos a feature
     `MediaFoundationH264CbpEncoding` no 1.1.12: continuou OpenH264 e a tela
