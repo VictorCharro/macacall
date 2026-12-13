@@ -44,7 +44,7 @@ import { GoLivePanel } from "@/components/GoLivePanel";
 import { applyScreenShareLive, startScreenShare, type ShareSettings } from "@/lib/screenShare";
 import { avatarUrl } from "@/lib/avatar";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
-import { getSavedVolume, saveVolume } from "@/lib/volumes";
+import { getSavedVolume, MAX_VOLUME, saveVolume } from "@/lib/volumes";
 
 type StageItem = {
   key: string;
@@ -658,7 +658,7 @@ function Tile({
                 <input
                   type="range"
                   min={0}
-                  max={2}
+                  max={MAX_VOLUME}
                   step={0.05}
                   value={volume}
                   onChange={(e) => applyVolume(Number(e.target.value))}
@@ -712,7 +712,7 @@ function Tile({
                   <input
                     type="range"
                     min={0}
-                    max={2}
+                    max={MAX_VOLUME}
                     step={0.05}
                     value={volume}
                     onChange={(e) => applyVolume(Number(e.target.value))}

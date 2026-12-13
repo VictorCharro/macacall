@@ -5,6 +5,7 @@
 // Has to render its own <html>/<body> since the layout that would normally
 // provide them is what failed.
 export default function GlobalError({
+  error,
   reset,
 }: {
   error: Error & { digest?: string };
@@ -27,7 +28,30 @@ export default function GlobalError({
         >
           Tentar de novo
         </button>
+      <ErrorDetails error={error} />
       </body>
     </html>
+  );
+}
+
+// Mostra o erro de verdade (e copia com a pilha) pra dar pra mandar no chat
+// e achar o bug sem precisar reproduzir.
+function ErrorDetails({ error }: { error: Error & { digest?: string } }) {
+  const text = `${error.name}: ${error.message}${error.digest ? ` (digest ${error.digest})` : ""}`;
+  return (
+    <div className="flex max-w-xl flex-col items-center gap-2">
+      <code className="break-all rounded-lg bg-black/20 px-3 py-2 text-xs text-neutral-600">{text}</code>
+      <button
+        type="button"
+        onClick={() => {
+          void navigator.clipboard
+            ?.writeText(`${text}\n\n${error.stack ?? ""}`)
+            .catch(() => {});
+        }}
+        className="text-xs font-semibold underline opacity-70 hover:opacity-100"
+      >
+        Copiar detalhes do erro
+      </button>
+    </div>
   );
 }

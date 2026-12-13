@@ -23,12 +23,30 @@ function keyOf(identity: string, source: VolumeSource) {
   return `${identity}:${source === Track.Source.ScreenShareAudio ? "tela" : "voz"}`;
 }
 
+// Máximo 1 (100%): sem o webAudioMix do LiveKit o volume vai direto no
+// <audio>.volume, que lança IndexSizeError acima de 1 -- era isso que
+// derrubava o app quando alguém entrava/saía com um volume em >100% salvo.
+export const MAX_VOLUME = 1;
+
+function clamp(v: number) {
+  return Math.min(MAX_VOLUME, Math.max(0, v));
+}
+
 export function getSavedVolume(identity: string, source: VolumeSource): number {
   const v = load()[keyOf(identity, source)];
-  return typeof v === "number" && v >= 0 && v <= 2 ? v : 1;
+  return typeof v === "number" && Number.isFinite(v) ? clamp(v) : 1;
+}
+
+function safeSetVolume(participant: RemoteParticipant, volume: number, source: VolumeSource) {
+  try {
+    participant.setVolume(clamp(volume), source);
+  } catch (e) {
+    console.warn("[macacall] setVolume falhou", e);
+  }
 }
 
 export function saveVolume(participant: RemoteParticipant, source: VolumeSource, volume: number) {
+  volume = clamp(volume);
   const store = load();
   const k = keyOf(participant.identity, source);
   if (volume === 1) delete store[k];
@@ -38,13 +56,13 @@ export function saveVolume(participant: RemoteParticipant, source: VolumeSource,
   } catch {
     // armazenamento cheio/bloqueado: vale só nesta sessão
   }
-  participant.setVolume(deafened ? 0 : volume, source);
+  safeSetVolume(participant, deafened ? 0 : volume, source);
 }
 
 /** Aplica o volume salvo (ou 0 se ensurdecido) nas duas fontes da pessoa. */
 export function applySavedVolumes(participant: RemoteParticipant) {
   for (const source of [Track.Source.Microphone, Track.Source.ScreenShareAudio] as const) {
-    participant.setVolume(deafened ? 0 : getSavedVolume(participant.identity, source), source);
+    safeSetVolume(participant, deafened ? 0 : getSavedVolume(participant.identity, source), source);
   }
 }
 
