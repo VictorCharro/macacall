@@ -336,6 +336,8 @@ function Streams({
         setStreamsDone(true);
       })
       .catch(() => !ctl.signal.aborted && setError(true));
+    // Não deixa um addon lento segurar a tela: depois de 12 s mostra o que já veio.
+    const giveUp = setTimeout(() => setStreamsDone(true), 12_000);
     getSubtitles(item.type, id, ctl.signal)
       .then((r) => {
         setSubReport(r.report);
@@ -351,7 +353,10 @@ function Streams({
         setChosen(new Set(pick.slice(0, MAX_SUBS).map((s) => s.url)));
       })
       .catch(() => !ctl.signal.aborted && setSubs([]));
-    return () => ctl.abort();
+    return () => {
+      clearTimeout(giveUp);
+      ctl.abort();
+    };
   }, [item.type, id]);
 
   const playable = streams?.filter(isPlayable) ?? [];
@@ -382,15 +387,15 @@ function Streams({
       ) : !streams || (playable.length === 0 && !streamsDone) ? (
         <>
           <Spinner label="Procurando streams nos seus addons..." />
-          <Report report={streamReport} />
+          <Report report={streamReport} streams={streams ?? []} />
         </>
       ) : playable.length === 0 ? (
         <div className="rounded-xl bg-card-3 p-4 text-sm text-muted">
           <p className="mb-1 font-semibold text-accent">Nenhum stream HTTP direto.</p>
           {torrents.length > 0
-            ? `Só achei ${torrents.length} torrent(s) P2P, que só o Stremio local toca. Use "Compartilhar janela do Stremio" no botão de cinema, ou instale um addon de Debrid na aba Addons.`
+            ? `Só achei ${torrents.length} torrent(s) P2P, que o navegador não toca. Use "Compartilhar janela do Stremio" no botão de cinema, ou configure um Debrid (ex.: no Torrentio, escolha o serviço Debrid e use o link de manifest gerado).`
             : "Instale um addon de streams (ex.: Debrid) na aba Addons."}
-          <Report report={streamReport} />
+          <Report report={streamReport} streams={streams ?? []} />
         </div>
       ) : (
         <div className="flex flex-col gap-1.5">
@@ -466,7 +471,7 @@ function Streams({
 }
 
 /** Mostra o que cada addon respondeu, pra saber por que veio vazio. */
-function Report({ report }: { report: AddonReport[] }) {
+function Report({ report, streams }: { report: AddonReport[]; streams?: StreamOption[] }) {
   if (report.length === 0) return null;
   return (
     <ul className="mt-2 space-y-0.5 text-[11px]">
@@ -479,7 +484,11 @@ function Report({ report }: { report: AddonReport[] }) {
               ? "não oferece isso"
               : r.status === "pending"
                 ? "aguardando..."
-              : `${r.count} resultado(s)`}
+              : streams
+                ? `${streams.filter((x) => x.addon === r.addon && isPlayable(x)).length} tocável(is), ${
+                    streams.filter((x) => x.addon === r.addon && !isPlayable(x)).length
+                  } só torrent`
+                : `${r.count} resultado(s)`}
         </li>
       ))}
     </ul>
