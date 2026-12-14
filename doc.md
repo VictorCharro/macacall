@@ -140,7 +140,7 @@ do app** -- o resto é secundário.
   aba Addons). Todo mundo toca o mesmo link no próprio `<video>`
   (`CinemaPlayer`, dentro do `CallStage`, toma o destaque), sincronizado:
   - **Addons** (`lib/stremio.ts`): lista de `manifest.json` no localStorage
-    (`macacall-stremio-addons-v2`), com `DEFAULT_ADDONS` (Cinemeta, 2 OpenSubtitles, FenixFlix, FrostStream) já instalados; mudar a lista padrão exige subir o sufixo da chave. Busca em
+    (`macacall-stremio-addons-v3`), com `DEFAULT_ADDONS` (Cinemeta, OpenSubtitles v3 Pro, FenixFlix, FrostStream; o OpenSubtitles legado `strem.io/stremio/v1` devolve HTML, não usar) já instalados; mudar a lista padrão exige subir o sufixo da chave. Busca em
     `catalog/{type}/{id}/search=`, episódios em `meta/series`, streams em
     `stream/{type}/{id}` e legendas em `subtitles/{type}/{id}` de todos os
     addons que declaram o recurso (`idPrefixes` só vale pra ids, **não** pra

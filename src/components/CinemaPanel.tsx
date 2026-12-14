@@ -336,8 +336,8 @@ function Streams({
         setStreamsDone(true);
       })
       .catch(() => !ctl.signal.aborted && setError(true));
-    // Não deixa um addon lento segurar a tela: depois de 12 s mostra o que já veio.
-    const giveUp = setTimeout(() => setStreamsDone(true), 12_000);
+    // Não deixa um addon lento segurar a tela: depois de 20 s mostra o que já veio.
+    const giveUp = setTimeout(() => setStreamsDone(true), 20_000);
     getSubtitles(item.type, id, ctl.signal)
       .then((r) => {
         setSubReport(r.report);

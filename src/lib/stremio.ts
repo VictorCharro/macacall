@@ -76,7 +76,6 @@ export const CINEMETA: AddonRef = {
 /** Addons que já vêm instalados (a pessoa pode remover/adicionar na aba Addons). */
 export const DEFAULT_ADDONS: AddonRef[] = [
   CINEMETA,
-  { name: "OpenSubtitles", url: "https://opensubtitles.strem.io/stremio/v1" },
   {
     name: "FenixFlix",
     url: "https://fenixflix.fenixhub.online/qualities=4k,1080p,720p,sd%7Caudio=dublado,legendado%7Ccatalogs=populares_movie,populares_series,recentes_movie,recentes_series/manifest.json",
@@ -89,7 +88,7 @@ export const DEFAULT_ADDONS: AddonRef[] = [
 ];
 
 // v2: troca da lista padrão (quem tinha só o Cinemeta salvo recebe os novos).
-const KEY = "macacall-stremio-addons-v2";
+const KEY = "macacall-stremio-addons-v3";
 const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;
 let cachedList: AddonRef[] = DEFAULT_ADDONS;
@@ -199,8 +198,8 @@ class HttpError extends Error {
 // Hosts que já falharam direto (CORS/rede): vão direto pro proxy.
 const viaProxy = new Set<string>();
 
-const DIRECT_TIMEOUT_MS = 10_000;
-const PROXY_TIMEOUT_MS = 25_000;
+const DIRECT_TIMEOUT_MS = 30_000;
+const PROXY_TIMEOUT_MS = 40_000;
 
 function withTimeout(signal: AbortSignal | undefined, ms: number) {
   const t = AbortSignal.timeout(ms);
