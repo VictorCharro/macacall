@@ -6,7 +6,16 @@ import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell, Audio
 import { WindowsTab } from "@/components/WindowsTab";
 import { OverlayTab } from "@/components/OverlayTab";
 import { desktopOverlay } from "@/lib/overlay";
-import { noiseFilterEnabled, setNoiseFilterPref } from "@/lib/noiseFilter";
+import {
+  NOISE_FILTER_OPTIONS,
+  getNoiseFilterKind,
+  getNoiseFilterStatus,
+  onNoiseFilterChange,
+  onNoiseFilterStatus,
+  setNoiseFilterKind,
+  type NoiseFilterKind,
+  type NoiseFilterStatus,
+} from "@/lib/noiseFilter";
 import { playSound, setSoundsEnabled, soundsEnabled } from "@/lib/sounds";
 import { ShortcutsTab } from "@/components/ShortcutsTab";
 import { useCall, type DeviceKind } from "@/components/CallProvider";
@@ -251,7 +260,7 @@ function VoiceVideoTab() {
               </p>
             </div>
 
-            <NoiseFilterToggle />
+            <NoiseFilterSelect />
             <SoundsToggle />
 
             <p className="text-[11px] text-muted md:col-span-2">
@@ -390,53 +399,47 @@ function SoundsToggle() {
   );
 }
 
-function NoiseFilterToggle() {
-  const [on, setOn] = useState(() => noiseFilterEnabled());
+const ENGINE_NAME = { deepfilternet: "DeepFilterNet", rnnoise: "RNNoise" } as const;
+
+function statusText(s: NoiseFilterStatus) {
+  if (s.state === "loading")
+    return s.kind === "deepfilternet"
+      ? "Carregando o DeepFilterNet (na primeira vez baixa ~22 MB; enquanto isso o mic vai sem filtro)..."
+      : "Carregando o RNNoise...";
+  if (s.state === "on") return `Ativo agora: ${ENGINE_NAME[s.kind]}.`;
+  if (s.state === "off") return "Ativo agora: sem filtro.";
+  return null;
+}
+
+function NoiseFilterSelect() {
+  const [kind, setKind] = useState<NoiseFilterKind>(() => getNoiseFilterKind());
+  const [status, setStatus] = useState<NoiseFilterStatus>(() => getNoiseFilterStatus());
+  useEffect(() => onNoiseFilterChange(setKind), []);
+  useEffect(() => onNoiseFilterStatus(setStatus), []);
+  const current = NOISE_FILTER_OPTIONS.find((o) => o.id === kind) ?? NOISE_FILTER_OPTIONS[0];
+  const live = statusText(status);
   return (
-    <ToggleRow
-      on={on}
-      onToggle={() => {
-        setOn(!on);
-        setNoiseFilterPref(!on);
-      }}
-      icon={<AudioLines className="h-4 w-4 text-muted" />}
-      title="Supressão de ruído no microfone"
-      hint="Corta teclado, ventilador e barulho de fundo. Desligue se a sua voz ficar cortando ou abafada."
-    />
+    <div className="md:col-span-2">
+      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted">
+        <AudioLines className="h-3.5 w-3.5" />
+        Supressão de ruído no microfone
+      </label>
+      <select
+        value={kind}
+        onChange={(e) => setNoiseFilterKind(e.target.value as NoiseFilterKind)}
+        className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+      >
+        {NOISE_FILTER_OPTIONS.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <p className="mt-1 text-[11px] text-muted">
+        {current.hint} Troca na hora, mesmo no meio da call. Roda no seu PC, ninguém mais precisa mudar nada.
+        {live && <span className="mt-0.5 block text-foreground/80">{live}</span>}
+      </p>
+    </div>
   );
 }
 
-function ToggleRow({
-  on,
-  onToggle,
-  icon,
-  title,
-  hint,
-}: {
-  on: boolean;
-  onToggle: () => void;
-  icon: React.ReactNode;
-  title: string;
-  hint?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-sm text-foreground transition hover:border-secondary/60 md:col-span-2"
-    >
-      <span className="flex items-start gap-2">
-        <span className="mt-0.5">{icon}</span>
-        <span>
-          {title}
-          {hint && <span className="block text-[11px] text-muted">{hint}</span>}
-        </span>
-      </span>
-      <span className={`relative h-5 w-9 shrink-0 rounded-full transition ${on ? "bg-secondary" : "bg-card-3"}`}>
-        <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${on ? "left-[18px]" : "left-0.5"}`}
-        />
-      </span>
-    </button>
-  );
-}

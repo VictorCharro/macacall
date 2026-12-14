@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "postinstall": "node scripts/copy-noise-assets.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-noise-assets.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"
@@ -11,7 +13,8 @@
   "dependencies": {
     "@livekit/components-react": "^2.9.24",
     "@livekit/components-styles": "^1.2.0",
-    "@livekit/krisp-noise-filter": "^0.4.4",
+    "@sapphi-red/web-noise-suppressor": "^0.4.2",
+    "@workadventure/noise-suppression": "^0.2.0",
     "hls.js": "^1.7.5",
     "livekit-client": "^2.22.0",
     "livekit-server-sdk": "^2.17.0",

@@ -20,8 +20,11 @@ sem banco de dados: abre, digita o nome e entra.
 - Cinema: botão de claquete na call pra passar um filme (janela do Stremio)
   pra todo mundo, em 1080p com o som do filme.
 - Volume por pessoa até 200% (botão direito), salvo por pessoa.
-- Indicador de ping, anel verde de quem está falando, supressão de ruído
-  opcional, reconexão automática, sons de entrar/sair/mutar.
+- Supressão de ruído no mic à escolha em Configurações > Voz e vídeo:
+  DeepFilterNet (padrão, melhor qualidade), RNNoise (leve) ou sem filtro.
+  Troca na hora, no meio da call, e fica salvo por pessoa.
+- Indicador de ping, anel verde de quem está falando, reconexão automática,
+  sons de entrar/sair/mutar.
 
 **Chat (#geral)**
 - Mensagens, respostas, editar e apagar (3 pontinhos ou botão direito).
@@ -49,6 +52,14 @@ sem banco de dados: abre, digita o nome e entra.
   LiveKit (o "lobby"). Dela vêm a lista de quem está online, quem está em qual
   call, o chat (text streams) e os arquivos (byte streams). O histórico do chat
   fica no navegador de cada um e é repassado pra quem chega.
+- **Supressão de ruído:** roda no PC de quem fala, como processador da faixa
+  do mic no LiveKit (`src/lib/micNoiseProcessor.ts`), então funciona com o
+  servidor próprio (o Krisp que tinha antes só existia no LiveKit Cloud).
+  DeepFilterNet3 via `@workadventure/noise-suppression` (MIT; o modelo
+  DeepFilterNet é MIT/Apache-2.0), RNNoise via
+  `@sapphi-red/web-noise-suppressor` (MIT; RNNoise é BSD-3). Os arquivos são
+  servidos pelo próprio site, sem CDN de fora. Se o PC não der conta do
+  DeepFilterNet (o áudio picotaria), o app troca sozinho pro RNNoise e avisa.
 - **App desktop:** Electron que abre o site da Vercel (pasta `desktop/`),
   mais um helper nativo em C++ (`desktop/native/audiocap.cpp`) pra capturar
   o som por app e detectar o jogo em primeiro plano.
@@ -86,6 +97,8 @@ LIVEKIT_API_KEY=...
 LIVEKIT_API_SECRET=...
 
 npm run dev        # http://localhost:3000
+# (o npm install já copia o RNNoise pra public/noise/; o DeepFilterNet vem
+#  do bundle do Next)
 npm run lint
 npm run build
 ```

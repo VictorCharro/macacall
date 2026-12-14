@@ -32,9 +32,9 @@ do app** -- o resto é secundário.
   TURN UDP 3478). Domínio padrão `<ip>.sslip.io` (sem precisar comprar).
   Env vars na Vercel: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`.
   O servidor só repassa (SFU), não recodifica: 4K/60 e áudio estéreo passam
-  iguais; o limite é a banda da VM. **Krisp** (supressão de ruído) só existe
-  no Cloud: `CallLiveKitSession` só liga o `NoiseFilter` se a URL for
-  `*.livekit.cloud`; no servidor próprio fica a supressão do navegador.
+  iguais; o limite é a banda da VM. O **Krisp** (supressão de ruído) só
+  existia no Cloud e foi trocado por filtros que rodam no cliente (ver
+  "Supressão de ruído do mic" abaixo).
 - **Tailwind CSS v4** (tokens em `src/app/globals.css`), **lucide-react**.
 - Deploy: Vercel, projeto `macacall`, push na `master` publica sozinho.
 - **App desktop (Windows)**: pasta `desktop/`, Electron apontando pro site.
@@ -229,8 +229,9 @@ do app** -- o resto é secundário.
 - Clicar num canal de voz já entra (igual ao Discord). Trocar de canal de
   voz desconecta explicitamente antes de conectar no novo
   (`Room.connect()` é no-op se já conectado -- bug antigo, não reintroduzir).
-- **Áudio do mic**: Krisp (supressão de ruído da LiveKit Cloud) sempre
-  ligado em cima do echoCancellation/noiseSuppression/AGC do navegador.
+- **Áudio do mic**: filtro de ruído escolhido pela pessoa (DeepFilterNet
+  padrão, RNNoise ou nenhum; ver "Supressão de ruído do mic") em cima do
+  echoCancellation/noiseSuppression/AGC do navegador, que continuam iguais.
   Preset no desktop "automático" = `musicHighQuality` (64 kbps Opus),
   "alta" = `musicHighQualityStereo`; celular "automático" = `music`.
   RED (redundância contra perda de pacote) e DTX ficam no padrão (ligados)
@@ -381,8 +382,8 @@ do app** -- o resto é secundário.
     call cai por motivo que não é sair/trocar/duplicado/removido, mantém o
     canal, pega token novo e entra de novo (até 8 tentativas, espera
     crescente até 15s). Mostra "Reconectando...".
-  - **Supressão de ruído (Krisp)**: sempre esteve ligada; agora tem toggle em
-    Voz e vídeo (`src/lib/noiseFilter.ts`, padrão ligado).
+  - **Supressão de ruído**: escolha em Voz e vídeo (DeepFilterNet / RNNoise /
+    sem filtro). Detalhes na seção própria abaixo.
   - **Atalhos** (`src/lib/shortcuts.ts` + `ShortcutHandler`): mutar mic e
     ensurdecer, **qualquer tecla, sozinha ou com modificador** (ex.: "+"),
     sem padrão. Guardado como modificadores + `KeyboardEvent.code`
@@ -396,6 +397,50 @@ do app** -- o resto é secundário.
     mutadas pra o tile voltar pro avatar (antes ficava preto).
   - Botões "Link" (topo) e "grade" (call) foram removidos a pedido; clicar
     no tile em destaque volta pra grade.
+
+## Supressão de ruído do mic (DeepFilterNet / RNNoise)
+
+Desde 14/12/2026 (troca pro LiveKit próprio, onde o Krisp não existe).
+Decisão do dono: DeepFilterNet padrão; RNNoise como opção leve; se ninguém
+usar o RNNoise, ele sai.
+
+- **Escolha** (`src/lib/noiseFilter.ts`): `deepfilternet` | `rnnoise` |
+  `off`, salva em `macacall-noise-filter-kind`. Quem tinha desligado o
+  Krisp (`macacall-noise-filter` = "0") começa em `off`; o resto em
+  DeepFilterNet. Select em Configurações > Voz e vídeo, com o status do que
+  está rodando agora (carregando / ativo / sem filtro).
+- **Processador** (`src/lib/micNoiseProcessor.ts`, `MicNoiseProcessor`):
+  implementa o `TrackProcessor` do livekit-client e vai na faixa do mic com
+  `track.setProcessor()`. Grafo: mic cru → AudioContext próprio a 48 kHz
+  (`latencyHint: interactive`) → GainNode mono (downmix) → AudioWorklet do
+  filtro → MediaStreamDestination mono = faixa publicada. Troca de mic
+  (`restart`) só religa a entrada. Se o AudioContext não sair de
+  "suspended", o init falha e o mic fica cru (nunca mudo).
+- **Componente** `NoiseFilter` (CallLiveKitSession): aplica quando a faixa
+  do mic é publicada e quando a escolha muda (fila sequencial + id da
+  última escolha pra não embaralhar trocas rápidas). O mic vai cru enquanto
+  o filtro carrega: entrar na call nunca espera o download.
+- **DeepFilterNet3** (`@workadventure/noise-suppression/deepfilternet`,
+  MIT; DeepFilterNet MIT/Apache-2.0): wasm 14,6 MB + modelo 8 MB + worklet.
+  O Turbopack acha esses arquivos pelo `new URL(..., import.meta.url)` da
+  lib e publica em `/_next/static/media/` com hash (cache eterno). Usa os
+  padrões da lib: até 25 dB de corte com voz, 45 dB nas pausas (gate),
+  ~71 ms de atraso no total. Mais corte que isso deixa a voz metálica.
+  `maxLoad 0.7`: se o filtro usar >70% do tempo real em 2 janelas de 2 s
+  seguidas, dispara `onOverload` → o app grava `rnnoise` como escolha e
+  mostra um aviso vermelho (com X). Se não carregar, tenta RNNoise nesta
+  call; se o RNNoise falhar também, fica sem filtro e avisa.
+- **RNNoise** (`@sapphi-red/web-noise-suppressor`, MIT; RNNoise BSD-3,
+  wasm da shiguredo Apache-2.0): ~0,4 MB. A lib não tem o truque do
+  `import.meta.url`, então `scripts/copy-noise-assets.mjs` copia worklet +
+  wasm pra `public/noise/rnnoise/` no `postinstall` e no `prebuild`
+  (`public/noise/` fica fora do git).
+- **Medido fora do navegador** (worklets reais rodando no Node, voz
+  sintética + ruído de ventilador, CPU da nuvem): DeepFilterNet cortou 37 dB
+  do ruído nas pausas usando ~15% do tempo real; RNNoise cortou 31 dB
+  usando ~2%. Não substitui teste em call real.
+- Não mexe em bitrate, codec, RED/DTX, constraints do mic nem na
+  transmissão de tela.
 
 ## Áudio da transmissão no app desktop (só os apps escolhidos)
 

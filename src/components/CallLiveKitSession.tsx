@@ -9,10 +9,10 @@ import {
   useRemoteParticipants,
   useRoomContext,
 } from "@livekit/components-react";
-import { useKrispNoiseFilter } from "@livekit/components-react/krisp";
 import {
   ConnectionState,
   type DisconnectReason,
+  type LocalAudioTrack,
   ParticipantEvent,
   RoomEvent,
   Track,
@@ -22,6 +22,7 @@ import {
   type RoomOptions,
 } from "livekit-client";
 import "@livekit/components-styles";
+import { X } from "lucide-react";
 import { playSound } from "@/lib/sounds";
 import { useLobby } from "@/components/LobbyProvider";
 import { OverlaySync } from "@/components/OverlaySync";
@@ -29,7 +30,14 @@ import { CinemaProvider } from "@/components/CinemaProvider";
 import { SpeakingTracker } from "@/components/SpeakingTracker";
 import { usePingMs } from "@/components/PingIndicator";
 import { isWatching, onWatchingChange, screenWatchKey } from "@/lib/watching";
-import { noiseFilterEnabled, onNoiseFilterChange } from "@/lib/noiseFilter";
+import {
+  getNoiseFilterKind,
+  onNoiseFilterChange,
+  setNoiseFilterKind,
+  setNoiseFilterStatus,
+  type NoiseFilterKind,
+} from "@/lib/noiseFilter";
+import { MicNoiseProcessor, noiseFilterSupported, processorName, type NoiseEngine } from "@/lib/micNoiseProcessor";
 import { applySavedVolumes, setDeafenedVolumes, setVolumeRoom } from "@/lib/volumes";
 import { loadDevicePreferences, type DevicePreferences } from "@/lib/devicePreferences";
 
@@ -114,9 +122,9 @@ export default function CallLiveKitSession({
       <SpeakingTracker />
       <OverlaySync />
       <CallRoomRef roomRef={roomRef} />
-      {/* Krisp só existe no LiveKit Cloud; no servidor próprio fica a
-          supressão de ruído do próprio navegador (sempre ligada). */}
-      {isLiveKitCloud(serverUrl) && <NoiseFilter />}
+      {/* Filtro de ruído do mic (DeepFilterNet / RNNoise / nenhum), roda no
+          próprio PC, funciona com qualquer servidor LiveKit. */}
+      <NoiseFilter />
       <CallDeviceSync
         micEnabled={micEnabled}
         deafened={deafened}
@@ -132,35 +140,97 @@ export default function CallLiveKitSession({
   );
 }
 
-function isLiveKitCloud(url: string) {
-  try {
-    return new URL(url).hostname.endsWith(".livekit.cloud");
-  } catch {
-    return false;
-  }
-}
-
-/** Turns on LiveKit Cloud's Krisp-based noise cancellation for the local mic
- * as soon as it's published -- runs as a WASM track processor entirely in
- * the browser, on top of (not instead of) the browser's own
- * echoCancellation/noiseSuppression/autoGainControl (already on by default
- * for a plain `audio: true`/`{deviceId}` capture). This is the "supressão
- * de ruído" that was missing: those browser constraints handle echo/gain,
- * Krisp is what actually cuts background noise (keyboard, fan, other people
- * talking) the way Discord's own noise suppression does. No UI toggle for
- * now -- always on, same as it being unconditional in a real Discord call. */
+/**
+ * Põe o filtro de ruído escolhido em Configurações > Voz e vídeo na faixa do
+ * mic (`setProcessor`) assim que ela é publicada, e troca na hora quando a
+ * escolha muda. O mic sai cru enquanto o filtro carrega, então entrar na
+ * call nunca espera por ele. Se o DeepFilterNet não der conta (o próprio
+ * worklet mede: >70% do tempo real em 2 janelas seguidas de 2 s) ou não
+ * carregar, cai pro RNNoise; se o RNNoise falhar, fica sem filtro. Avisa
+ * nos dois casos.
+ */
 function NoiseFilter() {
-  const { setNoiseFilterEnabled } = useKrispNoiseFilter();
   const { microphoneTrack } = useLocalParticipant();
-  const [wanted, setWanted] = useState(() => noiseFilterEnabled());
+  const track = microphoneTrack?.track as LocalAudioTrack | undefined;
+  const [wanted, setWanted] = useState<NoiseFilterKind>(() => getNoiseFilterKind());
+  const [notice, setNotice] = useState<string | null>(null);
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const latest = useRef(0);
 
   useEffect(() => onNoiseFilterChange(setWanted), []);
 
   useEffect(() => {
-    if (microphoneTrack) setNoiseFilterEnabled(wanted).catch(() => {});
-  }, [microphoneTrack, setNoiseFilterEnabled, wanted]);
+    if (!track) return;
+    const id = ++latest.current;
+    const stale = () => id !== latest.current;
 
-  return null;
+    const applyEngine = async (engine: NoiseEngine) => {
+      if (track.getProcessor()?.name === processorName(engine)) {
+        setNoiseFilterStatus({ state: "on", kind: engine });
+        return;
+      }
+      setNoiseFilterStatus({ state: "loading", kind: engine });
+      const proc = new MicNoiseProcessor(engine, () => {
+        // Áudio picotando: o PC não acompanha o DeepFilterNet.
+        setNoiseFilterKind("rnnoise");
+        setNotice(
+          "Seu PC não deu conta do DeepFilterNet (o áudio podia picotar). Troquei pro RNNoise, que é mais leve. Dá pra voltar em Configurações > Voz e vídeo.",
+        );
+      });
+      await track.setProcessor(proc);
+      if (stale()) return;
+      setNoiseFilterStatus({ state: "on", kind: engine });
+    };
+
+    const turnOff = async () => {
+      if (track.getProcessor()) await track.stopProcessor();
+      setNoiseFilterStatus({ state: "off" });
+    };
+
+    chain.current = chain.current.then(async () => {
+      if (stale()) return;
+      try {
+        if (wanted === "off" || !noiseFilterSupported()) return await turnOff();
+        try {
+          await applyEngine(wanted);
+        } catch (err) {
+          console.warn("[noise-filter]", wanted, err);
+          if (stale()) return;
+          if (wanted === "deepfilternet") {
+            try {
+              await applyEngine("rnnoise");
+              setNotice("O DeepFilterNet não carregou neste aparelho. Usando o RNNoise nesta call.");
+              return;
+            } catch (err2) {
+              console.warn("[noise-filter] rnnoise", err2);
+            }
+          }
+          await turnOff().catch(() => {});
+          setNotice("O filtro de ruído não carregou. Seu mic está sem filtro nesta call.");
+        }
+      } catch (err) {
+        console.warn("[noise-filter]", err);
+      }
+    });
+  }, [track, wanted]);
+
+  useEffect(() => () => setNoiseFilterStatus({ state: "idle" }), []);
+
+  if (!notice) return null;
+  return (
+    <div className="fixed bottom-24 left-1/2 z-50 flex w-[min(92vw,32rem)] -translate-x-1/2 items-start gap-2 rounded-xl bg-danger/90 py-2 pl-4 pr-1.5 text-xs font-bold text-white shadow-xl">
+      <span className="min-w-0 flex-1 pt-0.5">{notice}</span>
+      <button
+        type="button"
+        onClick={() => setNotice(null)}
+        title="Fechar aviso"
+        aria-label="Fechar aviso"
+        className="shrink-0 rounded-full p-1 hover:bg-white/20"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
 }
 
 function CallDeviceSync({

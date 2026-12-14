@@ -42,3 +42,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# filtros de ruído (copiados de node_modules por scripts/copy-noise-assets.mjs)
+/public/noise/
