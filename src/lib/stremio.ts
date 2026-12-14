@@ -78,15 +78,17 @@ const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;
 let cachedList: AddonRef[] = [CINEMETA];
 
-export function normalizeManifestUrl(input: string): string | null {
-  let s = input.trim().replace(/^stremio:\/\//i, "https://");
-  if (!/^https?:\/\//i.test(s)) s = `https://${s}`;
+/** Candidatos de manifest: o link como veio (ex.: opensubtitles.strem.io/stremio/v1) e com /manifest.json. */
+export function manifestCandidates(input: string): string[] {
+  const s = input.trim().replace(/^stremio:\/\//i, "https://");
   try {
-    const u = new URL(s);
-    if (!/\/manifest\.json$/i.test(u.pathname)) u.pathname = `${u.pathname.replace(/\/$/, "")}/manifest.json`;
-    return u.toString();
+    const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    if (/\/manifest\.json$/i.test(u.pathname)) return [u.toString()];
+    const asIs = u.toString();
+    u.pathname = `${u.pathname.replace(/\/$/, "")}/manifest.json`;
+    return [u.toString(), asIs];
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -129,9 +131,20 @@ function saveAddons(list: AddonRef[]) {
 
 /** Valida o manifest e salva. Lança se não for um addon do Stremio. */
 export async function addAddon(input: string): Promise<AddonRef> {
-  const url = normalizeManifestUrl(input);
-  if (!url) throw new Error("Link inválido");
-  const manifest = await getManifest({ url, name: "" });
+  const candidates = manifestCandidates(input);
+  if (candidates.length === 0) throw new Error("Link inválido");
+  let url = "";
+  let manifest: AddonManifest | null = null;
+  for (const c of candidates) {
+    try {
+      manifest = await getManifest({ url: c, name: "" });
+      url = c;
+      break;
+    } catch {
+      // tenta o próximo
+    }
+  }
+  if (!manifest) throw new Error("Isso não é um addon do Stremio (ou o addon não respondeu)");
   const ref = { url, name: manifest.name };
   const list = loadAddons().filter((a) => a.url !== url);
   saveAddons([...list, ref]);
