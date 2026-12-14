@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {
+  desktopJoinToast,
+  saveJoinToastEnabled,
+  useJoinToastEnabled,
+} from "@/components/JoinNotifier";
 
 type AutostartState = { openAtLogin: boolean; startMinimized: boolean };
 type DesktopAutostart = {
@@ -19,6 +24,8 @@ export function desktopAutostart(): DesktopAutostart | null {
 export function WindowsTab() {
   const api = desktopAutostart();
   const [state, setState] = useState<AutostartState | null>(null);
+  const joinToast = useJoinToastEnabled();
+  const hasJoinToast = Boolean(desktopJoinToast());
 
   useEffect(() => {
     api
@@ -64,6 +71,19 @@ export function WindowsTab() {
           abrir.
         </p>
       </div>
+      {hasJoinToast && (
+        <div>
+          <Toggle
+            label="Avisar quando alguém entrar numa call"
+            on={joinToast}
+            onClick={() => saveJoinToastEnabled(!joinToast)}
+          />
+          <p className="mt-1.5 text-xs text-muted">
+            Aparece no canto da tela quando o MacaCall não está na frente, com o botão Entrar na
+            call.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

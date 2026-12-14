@@ -26,7 +26,9 @@
       "picker-preload.js",
       "icon.ico",
       "overlay.html",
-      "overlay-preload.js"
+      "overlay-preload.js",
+      "join-toast.html",
+      "join-toast-preload.js"
     ],
     "publish": {
       "provider": "github",

@@ -42,6 +42,7 @@ import { MuteSounds } from "@/components/MuteSounds";
 import { useMemberVolumeMenu } from "@/components/MemberVolumeMenu";
 import { ChatAttachment } from "@/components/ChatAttachment";
 import { ActivitySync } from "@/components/ActivitySync";
+import { JoinNotifier } from "@/components/JoinNotifier";
 import { CallQuickButtons, ShareStatus } from "@/components/SharePanel";
 import { ATTACHMENT_MAX_BYTES, formatSize } from "@/lib/attachments";
 import { Modal } from "@/components/Modal";
@@ -169,6 +170,7 @@ function AppShell() {
     <div className="fixed inset-0 flex overflow-hidden bg-background">
       <PresenceSync />
       <ActivitySync />
+      <JoinNotifier />
       <ShortcutHandler />
       <MuteSounds />
       {connected && <SharePresenceSync />}

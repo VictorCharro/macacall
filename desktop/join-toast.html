@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'" />
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; user-select: none; }
+  .toast {
+    position: absolute; inset: 8px; box-sizing: border-box;
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+    background: #2b2d31; border: 1px solid #3f4147; border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.45); cursor: pointer;
+    opacity: 0; transform: translateY(8px); transition: opacity .18s, transform .18s;
+  }
+  .toast.show { opacity: 1; transform: none; }
+  img { width: 44px; height: 44px; border-radius: 50%; background: #1e1f22; flex: none; }
+  .text { min-width: 0; flex: 1; }
+  .title { color: #f2f3f5; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title b { font-weight: 700; }
+  button.join {
+    margin-top: 6px; border: 0; cursor: pointer;
+    background: #23a55a; color: #fff; font: 600 12px "Segoe UI", system-ui, sans-serif;
+    padding: 4px 12px; border-radius: 999px; transition: filter .15s;
+  }
+  button.join:hover { filter: brightness(1.12); }
+  .close {
+    position: absolute; top: 6px; right: 8px; border: 0; background: none; color: #949ba4;
+    font-size: 14px; cursor: pointer; opacity: 0; transition: opacity .15s; padding: 2px 4px;
+  }
+  .toast:hover .close { opacity: 1; }
+  .close:hover { color: #f2f3f5; }
+</style>
+</head>
+<body>
+  <div class="toast" id="toast">
+    <img id="avatar" alt="" />
+    <div class="text">
+      <div class="title" id="title"></div>
+      <button class="join" id="join" type="button">Entrar na call</button>
+    </div>
+    <button class="close" id="close" type="button" aria-label="Fechar">✕</button>
+  </div>
+<script>
+  const toast = document.getElementById("toast");
+  const avatar = document.getElementById("avatar");
+  const title = document.getElementById("title");
+  const join = document.getElementById("join");
+  let current = null;
+  window.joinToastAPI.onShow((data) => {
+    current = data;
+    avatar.src = typeof data.avatar === "string" && data.avatar.startsWith("data:image/") ? data.avatar : "";
+    title.textContent = `${data.name} entrou em ${data.channelName}`;
+    join.style.display = data.canJoin ? "" : "none";
+    toast.classList.remove("show");
+    requestAnimationFrame(() => toast.classList.add("show"));
+  });
+  toast.addEventListener("mouseenter", () => window.joinToastAPI.hover(true));
+  toast.addEventListener("mouseleave", () => window.joinToastAPI.hover(false));
+  join.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (current) window.joinToastAPI.action("join");
+  });
+  document.getElementById("close").addEventListener("click", (e) => {
+    e.stopPropagation();
+    window.joinToastAPI.action("close");
+  });
+  toast.addEventListener("click", () => window.joinToastAPI.action("open"));
+</script>
+</body>
+</html>

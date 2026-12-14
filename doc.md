@@ -347,6 +347,14 @@ do app** -- o resto é secundário.
   bandeja. Registra com o argumento `--autostart`; aberto assim, a janela
   nasce escondida na bandeja se "Começar minimizado" (`app-prefs.json`,
   padrão ligado). IPC `autostart-get`/`autostart-set`.
+- **Aviso de quem entrou** (`JoinNotifier.tsx` + `join-toast.html`): quando
+  alguém que já estava online entra num canal de voz e a janela do MacaCall
+  não está em foco, o site manda `join-toast` e o desktop mostra uma
+  janelinha própria no canto de baixo à direita (sem foco, por cima do jogo,
+  some em 6 s). Botão verde "Entrar na call" entra direto
+  (`join-toast-join`); clicar no resto abre o MacaCall. Liga/desliga em
+  Configurações > Windows. Não é o toast do Windows porque ele não aceita
+  botão naquele lugar.
 - **Perfil da transmissão fixo em Movimento** (`FIXED_PROFILE`): a escolha
   Texto/Equilibrado/Movimento saiu da tela a pedido do dono (fluidez).
 

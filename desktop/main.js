@@ -968,6 +968,113 @@ function refreshOverlay() {
 
 const OVERLAY_CORNERS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
 
+// ---------------------------------------------------------------------------
+// Aviso de quem entrou numa call: janelinha própria no canto de baixo à
+// direita (acima da barra de tarefas), por cima de tudo, sem roubar o foco
+// do jogo. O site decide quando avisar e manda { name, avatar, channelName,
+// roomId, canJoin }. Some em 6 s (pausa com o mouse em cima).
+// ---------------------------------------------------------------------------
+let toastWin = null;
+let toastTimer = null;
+let toastData = null;
+let toastHover = false;
+const TOAST_W = 340;
+const TOAST_H = 92;
+
+function hideToast() {
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = null;
+  if (toastWin && !toastWin.isDestroyed()) toastWin.hide();
+}
+
+function armToastTimer() {
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    if (toastHover) armToastTimer();
+    else hideToast();
+  }, 6000);
+}
+
+function ensureToastWindow() {
+  if (toastWin && !toastWin.isDestroyed()) return toastWin;
+  toastWin = new BrowserWindow({
+    width: TOAST_W,
+    height: TOAST_H,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    focusable: false,
+    alwaysOnTop: true,
+    hasShadow: false,
+    webPreferences: {
+      preload: path.join(__dirname, "join-toast-preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  toastWin.setAlwaysOnTop(true, "screen-saver");
+  toastWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  toastWin.loadFile(path.join(__dirname, "join-toast.html"));
+  toastWin.on("closed", () => {
+    toastWin = null;
+  });
+  return toastWin;
+}
+
+function showToast(data) {
+  toastData = data;
+  const win = ensureToastWindow();
+  const area = screen.getPrimaryDisplay().workArea;
+  win.setBounds({
+    x: Math.round(area.x + area.width - TOAST_W - 8),
+    y: Math.round(area.y + area.height - TOAST_H - 8),
+    width: TOAST_W,
+    height: TOAST_H,
+  });
+  const send = () => win.webContents.send("join-toast-show", data);
+  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", send);
+  else send();
+  if (!win.isVisible()) win.showInactive();
+  win.moveTop();
+  armToastTimer();
+}
+
+ipcMain.on("join-toast", (event, data) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || !data) return;
+  showToast({
+    name: String(data.name ?? "").slice(0, 40),
+    channelName: String(data.channelName ?? "").slice(0, 40),
+    roomId: String(data.roomId ?? "").slice(0, 60),
+    avatar: typeof data.avatar === "string" && data.avatar.startsWith("data:image/") && data.avatar.length < 60000
+      ? data.avatar
+      : "",
+    canJoin: Boolean(data.canJoin),
+  });
+});
+
+ipcMain.on("join-toast-hover", (event, on) => {
+  if (!toastWin || event.sender !== toastWin.webContents) return;
+  toastHover = Boolean(on);
+});
+
+ipcMain.on("join-toast-action", (event, kind) => {
+  if (!toastWin || event.sender !== toastWin.webContents) return;
+  const data = toastData;
+  hideToast();
+  if (kind === "close" || !data || !mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (kind === "join") mainWindow.webContents.send("join-toast-join", data.roomId);
+});
+
 // "Copiar imagem" do chat pelo clipboard do próprio Windows (o do navegador
 // depende de permissão e de foco). Recebe a imagem como data URL.
 ipcMain.handle("clipboard-write-image", (event, dataUrl) => {

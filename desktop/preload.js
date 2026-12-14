@@ -29,6 +29,15 @@ contextBridge.exposeInMainWorld("macacallDesktop", {
       return () => ipcRenderer.removeListener("share-source-picked", listener);
     },
   },
+  // Aviso de quem entrou numa call (janelinha no canto da tela).
+  joinToast: {
+    show: (data) => ipcRenderer.send("join-toast", data),
+    onJoin: (callback) => {
+      const listener = (_event, roomId) => callback(roomId);
+      ipcRenderer.on("join-toast-join", listener);
+      return () => ipcRenderer.removeListener("join-toast-join", listener);
+    },
+  },
   // Abrir com o Windows (aba Windows das configurações).
   autostart: {
     get: () => ipcRenderer.invoke("autostart-get"),
