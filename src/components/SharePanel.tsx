@@ -19,8 +19,6 @@ import { GoLivePanel } from "@/components/GoLivePanel";
 import { hasDesktopAudio } from "@/lib/desktopAudio";
 import {
   SHARE_FPS,
-  SHARE_PROFILES,
-  SHARE_PROFILE_LABELS,
   SHARE_RESOLUTIONS,
   SHARE_RESOLUTION_LABELS,
   applyScreenShareLive,
@@ -388,21 +386,6 @@ export function ShareMenu({
           }}
         >
           <p className="px-2.5 pb-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-muted">
-            Otimizar pra
-          </p>
-          {SHARE_PROFILES.map((p) => (
-            <button
-              key={p}
-              type="button"
-              className={radio(settings.profile === p)}
-              title={SHARE_PROFILE_LABELS[p].hint}
-              onClick={() => updateQuality({ profile: p })}
-            >
-              {SHARE_PROFILE_LABELS[p].title}
-              {settings.profile === p && <Check className="h-4 w-4 text-primary" />}
-            </button>
-          ))}
-          <p className="px-2.5 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-muted">
             Resolução
           </p>
           {SHARE_RESOLUTIONS.map((r) => (

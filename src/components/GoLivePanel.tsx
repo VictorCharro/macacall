@@ -5,8 +5,6 @@ import { createPortal } from "react-dom";
 import { Monitor, Volume2, VolumeX, X } from "lucide-react";
 import {
   SHARE_FPS,
-  SHARE_PROFILES,
-  SHARE_PROFILE_LABELS,
   SHARE_RESOLUTIONS,
   SHARE_RESOLUTION_LABELS,
   loadShareSettings,
@@ -106,23 +104,6 @@ export function GoLivePanel({
           <X className="h-4 w-4" />
         </button>
       </div>
-
-      <Label>Otimizar pra</Label>
-      <div className="mb-3 grid grid-cols-3 gap-1.5">
-        {SHARE_PROFILES.map((p) => (
-          <Choice
-            key={p}
-            active={settings.profile === p}
-            onClick={() => update({ profile: p })}
-            title={SHARE_PROFILE_LABELS[p].hint}
-          >
-            {SHARE_PROFILE_LABELS[p].title}
-          </Choice>
-        ))}
-      </div>
-      <p className="-mt-1.5 mb-3 text-[11px] text-muted">
-        {SHARE_PROFILE_LABELS[settings.profile].hint}
-      </p>
 
       <Label>Resolução</Label>
       <div className="mb-3 grid grid-cols-4 gap-1.5">

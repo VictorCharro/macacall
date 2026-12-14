@@ -152,7 +152,10 @@ if (!gotSingleInstanceLock) {
 }
 
 function createWindow() {
+  // Aberto pelo Windows no login: fica só na bandeja (se assim configurado).
+  const startHidden = process.argv.includes("--autostart") && loadAppPrefs().startMinimized;
   mainWindow = new BrowserWindow({
+    show: !startHidden,
     width: 1280,
     height: 800,
     minWidth: 900,
@@ -1014,10 +1017,69 @@ app.on("will-quit", () => {
 });
 ipcMain.on("sysaudio-stop", () => stopAppAudio());
 
+// ---------------------------------------------------------------------------
+// Abrir com o Windows. Liga pela engrenagem do site (aba Windows) ou pelo
+// menu da bandeja. Quando abre pelo Windows (argumento --autostart), começa
+// escondido na bandeja se "Começar minimizado" estiver ligado (padrão).
+// ---------------------------------------------------------------------------
+const AUTOSTART_ARGS = ["--autostart"];
+const APP_PREFS_PATH = () => path.join(app.getPath("userData"), "app-prefs.json");
+
+function loadAppPrefs() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(APP_PREFS_PATH(), "utf8"));
+    return { startMinimized: raw.startMinimized !== false };
+  } catch {
+    return { startMinimized: true };
+  }
+}
+
+function saveAppPrefs(prefs) {
+  try {
+    fs.writeFileSync(APP_PREFS_PATH(), JSON.stringify(prefs));
+  } catch {
+    // sem onde salvar
+  }
+}
+
+function autostartState() {
+  // Versões antigas ligavam sem o argumento; vale qualquer um dos dois.
+  const withArgs = app.getLoginItemSettings({ args: AUTOSTART_ARGS }).openAtLogin;
+  const plain = app.getLoginItemSettings().openAtLogin;
+  return { openAtLogin: Boolean(withArgs || plain), startMinimized: loadAppPrefs().startMinimized };
+}
+
+function setAutostart(on) {
+  app.setLoginItemSettings({ openAtLogin: false });
+  app.setLoginItemSettings({ openAtLogin: Boolean(on), args: AUTOSTART_ARGS });
+  if (tray) createTrayMenu();
+}
+
+ipcMain.handle("autostart-get", (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+  return autostartState();
+});
+
+ipcMain.handle("autostart-set", (event, patch) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+  if (patch && typeof patch.openAtLogin === "boolean") setAutostart(patch.openAtLogin);
+  if (patch && typeof patch.startMinimized === "boolean") {
+    saveAppPrefs({ ...loadAppPrefs(), startMinimized: patch.startMinimized });
+  }
+  return autostartState();
+});
+
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON_PATH));
   tray.setToolTip("MacaCall");
+  createTrayMenu();
+  tray.on("click", () => {
+    mainWindow?.show();
+    mainWindow?.focus();
+  });
+}
 
+function createTrayMenu() {
   const contextMenu = Menu.buildFromTemplate([
     {
       label: "Abrir MacaCall",
@@ -1029,10 +1091,8 @@ function createTray() {
     {
       label: "Iniciar com o Windows",
       type: "checkbox",
-      checked: app.getLoginItemSettings().openAtLogin,
-      click: (item) => {
-        app.setLoginItemSettings({ openAtLogin: item.checked });
-      },
+      checked: autostartState().openAtLogin,
+      click: (item) => setAutostart(item.checked),
     },
     { type: "separator" },
     {
@@ -1050,10 +1110,6 @@ function createTray() {
   ]);
 
   tray.setContextMenu(contextMenu);
-  tray.on("click", () => {
-    mainWindow?.show();
-    mainWindow?.focus();
-  });
 }
 
 // Checks GitHub Releases (via the `publish` config in package.json) for a

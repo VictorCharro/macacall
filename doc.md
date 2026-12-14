@@ -343,6 +343,13 @@ do app** -- o resto é secundário.
 
 ## App desktop (Electron, Windows)
 
+- **Abrir com o Windows**: Configurações > Windows (só no desktop) ou menu da
+  bandeja. Registra com o argumento `--autostart`; aberto assim, a janela
+  nasce escondida na bandeja se "Começar minimizado" (`app-prefs.json`,
+  padrão ligado). IPC `autostart-get`/`autostart-set`.
+- **Perfil da transmissão fixo em Movimento** (`FIXED_PROFILE`): a escolha
+  Texto/Equilibrado/Movimento saiu da tela a pedido do dono (fluidez).
+
 - **Jogando agora**: o helper `--foreground` agora manda também `title`
   (título da janela) e `desc` (FileDescription do exe). Com o "Jogando agora"
   ligado (Configurações > Jogo e overlay, padrão ligado), o main.js roda o

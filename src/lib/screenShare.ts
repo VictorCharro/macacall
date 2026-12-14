@@ -112,10 +112,14 @@ function isMobile() {
   return typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 }
 
+// Perfil fixo em "Movimento" (pedido do dono: priorizar fluidez). A escolha
+// de perfil saiu da tela; o tipo continua pra não mexer no resto.
+export const FIXED_PROFILE: ShareProfile = "motion";
+
 export function defaultShareSettings(): ShareSettings {
   return isMobile()
-    ? { resolution: "720p", fps: 30, profile: "balanced", audio: true }
-    : { resolution: "1080p", fps: 30, profile: "balanced", audio: true };
+    ? { resolution: "720p", fps: 30, profile: FIXED_PROFILE, audio: true }
+    : { resolution: "1080p", fps: 30, profile: FIXED_PROFILE, audio: true };
 }
 
 export function loadShareSettings(): ShareSettings {
@@ -129,9 +133,7 @@ export function loadShareSettings(): ShareSettings {
         ? (raw.resolution as ShareResolution)
         : fallback.resolution,
       fps: SHARE_FPS.includes(raw.fps as ShareFps) ? (raw.fps as ShareFps) : fallback.fps,
-      profile: SHARE_PROFILES.includes(raw.profile as ShareProfile)
-        ? (raw.profile as ShareProfile)
-        : fallback.profile,
+      profile: FIXED_PROFILE,
       audio: typeof raw.audio === "boolean" ? raw.audio : fallback.audio,
     };
   } catch {
@@ -154,7 +156,7 @@ export function buildScreenShareOptions(settings: ShareSettings): {
   publish: TrackPublishOptions;
 } {
   const dims = DIMENSIONS[settings.resolution];
-  const profile = PROFILE_ENCODING[settings.profile];
+  const profile = PROFILE_ENCODING[FIXED_PROFILE];
 
   // Constraints extras (restrictOwnAudio, Chrome 140+) passam direto pro
   // getDisplayMedia -- o livekit-client repassa o objeto de áudio como está.

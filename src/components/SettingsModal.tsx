@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell, AudioLines, Layers } from "lucide-react";
+import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell, AudioLines, Layers, AppWindow } from "lucide-react";
+import { WindowsTab } from "@/components/WindowsTab";
 import { OverlayTab } from "@/components/OverlayTab";
 import { desktopOverlay } from "@/lib/overlay";
 import { noiseFilterEnabled, setNoiseFilterPref } from "@/lib/noiseFilter";
@@ -263,12 +264,13 @@ function VoiceVideoTab() {
   );
 }
 
-type SettingsTab = "voice" | "shortcuts" | "overlay";
+type SettingsTab = "voice" | "shortcuts" | "overlay" | "windows";
 
 const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "voice", label: "Voz e vídeo", icon: SlidersHorizontal },
   { id: "shortcuts", label: "Atalhos", icon: Keyboard },
   { id: "overlay", label: "Jogo e overlay", icon: Layers },
+  { id: "windows", label: "Windows", icon: AppWindow },
 ];
 
 /**
@@ -315,7 +317,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="flex gap-6 border-b border-border px-6">
-          {TABS.filter((t) => t.id !== "overlay" || hasOverlay).map((t) => (
+          {TABS.filter((t) => (t.id !== "overlay" && t.id !== "windows") || hasOverlay).map((t) => (
             <button
               key={t.id}
               type="button"
@@ -333,7 +335,15 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="scroll-hover min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          {tab === "voice" ? <VoiceVideoTab /> : tab === "shortcuts" ? <ShortcutsTab /> : <OverlayTab />}
+          {tab === "voice" ? (
+            <VoiceVideoTab />
+          ) : tab === "shortcuts" ? (
+            <ShortcutsTab />
+          ) : tab === "windows" ? (
+            <WindowsTab />
+          ) : (
+            <OverlayTab />
+          )}
         </div>
 
         <div className="flex items-center justify-between gap-3 border-t border-border bg-card-2/40 px-6 py-4">

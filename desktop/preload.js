@@ -29,6 +29,11 @@ contextBridge.exposeInMainWorld("macacallDesktop", {
       return () => ipcRenderer.removeListener("share-source-picked", listener);
     },
   },
+  // Abrir com o Windows (aba Windows das configurações).
+  autostart: {
+    get: () => ipcRenderer.invoke("autostart-get"),
+    set: (patch) => ipcRenderer.invoke("autostart-set", patch),
+  },
   // "Copiar imagem" do chat (clipboard do sistema).
   clipboard: {
     writeImage: (dataUrl) => ipcRenderer.invoke("clipboard-write-image", dataUrl),
