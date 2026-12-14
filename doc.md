@@ -161,10 +161,26 @@ do app** -- o resto é secundário.
     `allowEveryoneControl` (padrão ligado; só o host muda). Tudo que chega é
     validado (`sanitizeCinemaState`, só URL http/https). Sem Room Metadata
     (cliente não pode escrever nele sem API de servidor). Receptor corrige
-    deriva: >1,2 s pula, 0,25-1,2 s ajusta `playbackRate` ±5%; a latência
-    (`updatedAt`) é limitada a 3 s porque o relógio de cada PC pode estar
-    torto. Volume, legenda (SRT->VTT local) e faixa de áudio (hls.js /
+    deriva: >1,2 s pula, 0,25-1,2 s ajusta `playbackRate` ±5%. Volume, legenda (SRT->VTT local) e faixa de áudio (hls.js /
     `audioTracks`) são só de quem assiste.
+  - **Robustez do sync (dez/2026, bugs do "às vezes não funciona"):**
+    - `updatedAt` é sempre do relógio LOCAL: ao receber, vira `Date.now() -
+      150 ms`. Antes comparava o relógio de quem mandou com o de quem recebe,
+      e PC com relógio torto pulava o vídeo a cada heartbeat.
+    - Host que cai e reconecta (o `rejoin` do CallProvider remonta o
+      CinemaProvider e zera o estado) manda `hello`; quem está assistindo
+      responde com o estado e `hostIdentity` = ele, e ele aceita estado que o
+      nomeia host. `ownerIdentity` (quem criou) sobrevive à eleição: quando
+      quem criou volta, o host atual devolve o controle.
+    - Não pula enquanto carrega (`seeking`/`readyState < 3`, ou BUFFERING no
+      YouTube) nem nos 6 s depois de um pulo, salvo diferença >= 8 s (cena
+      nova) ou pausado. Ao voltar a tocar, re-sincroniza uma vez. Evita o loop
+      pula -> carrega -> pula de quem tem internet lenta.
+    - Play/pause sem tempo: o host usa o próprio player; os outros usam o
+      tempo da sala (`roomTime`), pra quem está atrasado não puxar todos.
+    - Pacote reliable do LiveKit tem limite de 15 KiB: `encodeState` corta
+      legendas até caber em 14 000 bytes; se nem assim, ou se o envio falhar
+      duas vezes, `syncError` aparece pra quem controla.
 
 - **YouTube no Cinema** (`lib/youtube.ts`, `YouTubeCinemaPlayer.tsx`,
   `YouTubeLink.tsx`): no botão de claquete, colar um link do YouTube começa o

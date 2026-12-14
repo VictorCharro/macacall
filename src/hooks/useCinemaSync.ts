@@ -11,11 +11,15 @@ import { ConnectionState, RoomEvent, type RemoteParticipant } from "livekit-clie
  *
  *  - `state`: mudança de controle (play/pause/seek/trocar/encerrar).
  *  - heartbeat do host a cada 4 s enquanto toca: corrige deriva.
- *  - `hello`: quem entra pede o estado; o host responde.
- *  - host saiu: o menor identity que sobrou assume.
+ *  - `hello`: quem entra pede o estado; o host responde. Se quem pede é o
+ *    próprio host (caiu e reconectou, perdeu o estado), quem está assistindo
+ *    devolve o filme e o controle pra ele.
+ *  - host saiu: o menor identity que sobrou assume; quando quem criou
+ *    (`ownerIdentity`) volta, o controle volta pra ele.
  *
- * `updatedAt` é o relógio UTC de quem mandou: serve pra compensar a latência
- * (limitada a 3 s, porque relógio de PC pode estar torto).
+ * `updatedAt` é sempre do relógio LOCAL: ao receber, troca pelo horário de
+ * chegada (menos uma latência estimada). Assim relógio torto de outro PC não
+ * faz o vídeo pular a cada heartbeat.
  */
 export interface CinemaState {
   active: boolean;
@@ -32,6 +36,8 @@ export interface CinemaState {
   currentTime: number;
   updatedAt: number;
   hostIdentity: string;
+  /** Quem criou: recupera o controle quando volta. */
+  ownerIdentity?: string;
   allowEveryoneControl: boolean;
 }
 
@@ -55,11 +61,38 @@ export type CinemaSync = {
   failures: CinemaFailure[];
   /** Avisa a call que o seu player falhou (code) ou voltou a funcionar (null). */
   reportPlayback: (code: number | null) => void;
+  /** O estado não chegou nos outros (pacote recusado). */
+  syncError: string | null;
 };
 
 const TOPIC = "mc-cinema";
 const HEARTBEAT_MS = 4000;
 export const MAX_LATENCY_S = 3;
+/** Depois de pular o vídeo, espera isso antes de pular de novo (deixa carregar). */
+export const SEEK_COOLDOWN_MS = 6000;
+/** Diferença que sempre pula na hora (alguém mudou de cena). */
+export const BIG_JUMP_S = 8;
+/** Latência média estimada de um pacote (ms), somada ao horário de chegada. */
+const NET_DELAY_MS = 150;
+/** Limite de um pacote confiável do LiveKit é 15 KiB: fica com folga. */
+const MAX_PACKET_BYTES = 14_000;
+
+/** Tempo atual da sala calculado pelo estado (sem olhar o player). */
+export function roomTime(s: CinemaState, now = Date.now()) {
+  return s.isPlaying ? s.currentTime + Math.min(Math.max((now - s.updatedAt) / 1000, 0), MAX_LATENCY_S * 4) : s.currentTime;
+}
+
+/** Corta legendas até o estado caber num pacote. */
+function encodeState(s: CinemaState): Uint8Array<ArrayBuffer> | null {
+  const enc = new TextEncoder();
+  let subs = s.subtitles;
+  for (;;) {
+    const bytes = enc.encode(JSON.stringify({ t: "state", s: { ...s, subtitles: subs } }));
+    if (bytes.length <= MAX_PACKET_BYTES) return bytes;
+    if (!subs.length) return null;
+    subs = subs.slice(0, Math.floor(subs.length / 2));
+  }
+}
 
 type Msg = { t: "state"; s: unknown } | { t: "hello" } | { t: "err"; code: number; url: string } | { t: "ok"; url: string };
 
@@ -100,6 +133,7 @@ export function sanitizeCinemaState(raw: unknown): CinemaState | null {
     currentTime: Math.max(0, num(r.currentTime)),
     updatedAt: num(r.updatedAt) || Date.now(),
     hostIdentity: r.hostIdentity,
+    ownerIdentity: typeof r.ownerIdentity === "string" && r.ownerIdentity ? r.ownerIdentity.slice(0, 80) : undefined,
     allowEveryoneControl: r.allowEveryoneControl === true,
   };
 }
@@ -125,6 +159,7 @@ export function useCinemaSync(): CinemaSync {
   const playerRef = useRef<CinemaPlayerHandle | null>(null);
 
   const [failures, setFailures] = useState<CinemaFailure[]>([]);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const commit = useCallback((next: CinemaState | null) => {
     // Stream novo (ou cinema encerrado): os avisos de falha do anterior não valem mais.
@@ -145,12 +180,43 @@ export function useCinemaSync(): CinemaSync {
 
   const playerTime = (fallback: number) => playerRef.current?.getTime() ?? fallback;
 
+  /** Manda o estado (cortando legendas se precisar); tenta de novo uma vez se falhar. */
+  const sendState = useCallback(
+    (next: CinemaState) => {
+      if (room.state !== ConnectionState.Connected) return;
+      const bytes = encodeState(next);
+      if (!bytes) {
+        setSyncError("Esse link é grande demais pra mandar pros outros. Tenta outro.");
+        return;
+      }
+      const go = () => room.localParticipant.publishData(bytes, { reliable: true, topic: TOPIC });
+      go()
+        .then(() => setSyncError(null))
+        .catch(() => {
+          setTimeout(() => {
+            if (room.state !== ConnectionState.Connected) return;
+            go()
+              .then(() => setSyncError(null))
+              .catch(() => setSyncError("Não deu pra sincronizar com os outros. Tenta de novo."));
+          }, 1000);
+        });
+    },
+    [room],
+  );
+
+  /** Estado atual com o tempo do seu player (quem está tocando de fato). */
+  const snapshot = (cur: CinemaState): CinemaState => ({
+    ...cur,
+    currentTime: cur.isPlaying ? playerTime(roomTime(cur)) : cur.currentTime,
+    updatedAt: Date.now(),
+  });
+
   const publishState = useCallback(
     (next: CinemaState) => {
       commit(next);
-      send({ t: "state", s: next });
+      sendState(next);
     },
-    [commit, send],
+    [commit, sendState],
   );
 
   const start = useCallback(
@@ -165,6 +231,7 @@ export function useCinemaSync(): CinemaSync {
         currentTime: 0,
         updatedAt: Date.now(),
         hostIdentity: cur?.active ? cur.hostIdentity : room.localParticipant.identity,
+        ownerIdentity: cur?.active ? (cur.ownerIdentity ?? cur.hostIdentity) : room.localParticipant.identity,
         allowEveryoneControl: cur?.active ? cur.allowEveryoneControl : true,
       });
     },
@@ -177,10 +244,14 @@ export function useCinemaSync(): CinemaSync {
       if (!cur?.active) return;
       const isHost = cur.hostIdentity === room.localParticipant.identity;
       if (!isHost && !cur.allowEveryoneControl) return;
+      // Play/pause sem tempo: o host usa o próprio player (é a referência);
+      // os outros usam o tempo da sala, pra quem está atrasado não puxar
+      // todo mundo pra trás.
+      const time = patch.currentTime ?? (isHost ? playerTime(roomTime(cur)) : roomTime(cur));
       const next: CinemaState = {
         ...cur,
         isPlaying: patch.isPlaying ?? cur.isPlaying,
-        currentTime: patch.currentTime ?? playerRef.current?.getTime() ?? cur.currentTime,
+        currentTime: time,
         updatedAt: Date.now(),
         // Só o host muda quem pode controlar.
         allowEveryoneControl: isHost ? (patch.allowEveryoneControl ?? cur.allowEveryoneControl) : cur.allowEveryoneControl,
@@ -194,9 +265,9 @@ export function useCinemaSync(): CinemaSync {
     const cur = stateRef.current;
     if (!cur?.active) return;
     if (cur.hostIdentity !== room.localParticipant.identity && !cur.allowEveryoneControl) return;
-    send({ t: "state", s: { ...cur, active: false, isPlaying: false, updatedAt: Date.now() } });
+    sendState({ ...cur, active: false, isPlaying: false, updatedAt: Date.now() });
     commit(null);
-  }, [commit, room, send]);
+  }, [commit, room, sendState]);
 
   const setPlayer = useCallback((p: CinemaPlayerHandle | null) => {
     playerRef.current = p;
@@ -236,9 +307,20 @@ export function useCinemaSync(): CinemaSync {
         });
         return;
       }
+      const myId = room.localParticipant.identity;
       if (msg.t === "hello") {
-        if (cur?.active && cur.hostIdentity === room.localParticipant.identity) {
-          send({ t: "state", s: { ...cur, currentTime: playerTime(cur.currentTime), updatedAt: Date.now() } });
+        if (!cur?.active) return;
+        const asker = participant.identity;
+        if (cur.hostIdentity === myId) {
+          // Quem criou voltou: devolve o controle pra ele.
+          const back = cur.ownerIdentity && asker === cur.ownerIdentity && asker !== myId;
+          const snap = snapshot(cur);
+          if (back) publishState({ ...snap, hostIdentity: asker });
+          else sendState(snap);
+        } else if (asker === cur.hostIdentity || asker === cur.ownerIdentity) {
+          // O host caiu e voltou sem estado: quem está assistindo devolve.
+          // Vários podem responder; o estado é o mesmo, então tanto faz.
+          sendState({ ...snapshot(cur), hostIdentity: asker });
         }
         return;
       }
@@ -246,15 +328,24 @@ export function useCinemaSync(): CinemaSync {
       const incoming = sanitizeCinemaState(msg.s);
       if (!incoming) return;
       const sender = participant.identity;
-      let next: CinemaState = incoming;
+      // Relógio local: horário de chegada menos a latência estimada.
+      let next: CinemaState = { ...incoming, updatedAt: Date.now() - NET_DELAY_MS };
 
       if (!cur?.active) {
-        // Ninguém passando nada: só vale quem se declara host de si mesmo.
-        if (incoming.hostIdentity !== sender) return;
+        // Ninguém passando nada: vale quem se declara host, ou quem devolve
+        // o filme pra mim (eu era o host e caí).
+        if (incoming.hostIdentity !== sender && incoming.hostIdentity !== myId) return;
       } else if (sender === cur.hostIdentity) {
-        next = { ...incoming, hostIdentity: sender };
+        // O host pode passar o controle de volta pra quem criou.
+        const handBack = incoming.hostIdentity === incoming.ownerIdentity && incoming.hostIdentity !== sender;
+        next = { ...next, hostIdentity: handBack ? incoming.hostIdentity : sender };
       } else if (cur.allowEveryoneControl) {
-        next = { ...incoming, hostIdentity: cur.hostIdentity, allowEveryoneControl: cur.allowEveryoneControl };
+        next = {
+          ...next,
+          hostIdentity: cur.hostIdentity,
+          ownerIdentity: cur.ownerIdentity,
+          allowEveryoneControl: cur.allowEveryoneControl,
+        };
       } else if (!hostPresent(cur) && incoming.hostIdentity === sender) {
         // Eleição: o host sumiu e o novo avisa.
       } else {
@@ -266,7 +357,9 @@ export function useCinemaSync(): CinemaSync {
     return () => {
       room.off(RoomEvent.DataReceived, onData);
     };
-  }, [room, commit, send]);
+    // snapshot/playerTime leem refs; não precisam recriar o listener.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room, commit, publishState, sendState]);
 
   // Entrou: pede o estado pro host. Alguém entrou: o host manda.
   useEffect(() => {
@@ -275,16 +368,15 @@ export function useCinemaSync(): CinemaSync {
     room.on(RoomEvent.Connected, hello);
     const onJoin = () => {
       const cur = stateRef.current;
-      if (cur?.active && cur.hostIdentity === room.localParticipant.identity) {
-        send({ t: "state", s: { ...cur, currentTime: playerTime(cur.currentTime), updatedAt: Date.now() } });
-      }
+      if (cur?.active && cur.hostIdentity === room.localParticipant.identity) sendState(snapshot(cur));
     };
     room.on(RoomEvent.ParticipantConnected, onJoin);
     return () => {
       room.off(RoomEvent.Connected, hello);
       room.off(RoomEvent.ParticipantConnected, onJoin);
     };
-  }, [room, send]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room, send, sendState]);
 
   // Host saiu: o menor identity que sobrou assume.
   useEffect(() => {
@@ -298,12 +390,7 @@ export function useCinemaSync(): CinemaSync {
         if (cur.hostIdentity === myId || room.remoteParticipants.has(cur.hostIdentity)) return;
         const lowest = [myId, ...room.remoteParticipants.keys()].sort()[0];
         if (lowest !== myId) return;
-        publishState({
-          ...cur,
-          hostIdentity: myId,
-          currentTime: playerTime(cur.currentTime),
-          updatedAt: Date.now(),
-        });
+        publishState({ ...snapshot(cur), hostIdentity: myId, ownerIdentity: cur.ownerIdentity ?? cur.hostIdentity });
       }, 1500);
     }
     room.on(RoomEvent.ParticipantDisconnected, onLeft);
@@ -311,6 +398,7 @@ export function useCinemaSync(): CinemaSync {
       clearTimeout(timer);
       room.off(RoomEvent.ParticipantDisconnected, onLeft);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room, publishState]);
 
   // Heartbeat do host.
@@ -321,16 +409,17 @@ export function useCinemaSync(): CinemaSync {
       const cur = stateRef.current;
       if (!cur?.active || !cur.isPlaying) return;
       // Só atualiza a ref (sem re-render): o host não precisa se corrigir.
-      const next = { ...cur, currentTime: playerTime(cur.currentTime), updatedAt: Date.now() };
+      const next = snapshot(cur);
       stateRef.current = next;
-      send({ t: "state", s: next });
+      sendState(next);
     }, HEARTBEAT_MS);
     return () => clearInterval(id);
-  }, [hosting, send]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hosting, sendState]);
 
   const myId = room.localParticipant.identity;
   const isHost = Boolean(state?.active && state.hostIdentity === myId);
   const canControl = Boolean(state?.active && (isHost || state.allowEveryoneControl));
 
-  return { state, isHost, canControl, start, update, stop, setPlayer, failures, reportPlayback };
+  return { state, isHost, canControl, start, update, stop, setPlayer, failures, reportPlayback, syncError };
 }

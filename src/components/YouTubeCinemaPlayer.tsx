@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Film, Maximize, MonitorPlay, Pause, Play, Square, Users, Volume2, VolumeX } from "lucide-react";
 import { useRoomContext } from "@livekit/components-react";
 import { useCinema } from "@/components/CinemaProvider";
-import { MAX_LATENCY_S } from "@/hooks/useCinemaSync";
+import { BIG_JUMP_S, MAX_LATENCY_S, SEEK_COOLDOWN_MS } from "@/hooks/useCinemaSync";
 import { loadYouTubeApi, YT_STATE, youtubeIdFromStream, type YTPlayer } from "@/lib/youtube";
 
 function fmt(t: number) {
@@ -23,11 +23,13 @@ function fmt(t: number) {
  * só seu. Mesma regra de controle do cinema: quem criou, ou todos se liberado.
  */
 export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
-  const { state: s, isHost, canControl, update, stop, setPlayer } = useCinema();
+  const { state: s, isHost, canControl, update, stop, setPlayer, syncError } = useCinema();
   const room = useRoomContext();
   const wrapRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YTPlayer | null>(null);
+  const lastSeekRef = useRef(0);
+  const syncRef = useRef<() => void>(() => {});
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [buffering, setBuffering] = useState(true);
@@ -90,6 +92,8 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
                 setBuffering(false);
                 setBlocked(false);
                 setDur(player?.getDuration() ?? 0);
+                // Voltou a tocar depois de carregar: acerta com a sala.
+                syncRef.current();
               }
               if (e.data === YT_STATE.PAUSED || e.data === YT_STATE.CUED) setBuffering(false);
               if (e.data === YT_STATE.ENDED && isHostRef.current) updateRef.current({ isPlaying: false });
@@ -136,9 +140,17 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
     if (!p || !s || !ready) return;
     const latency = s.isPlaying ? Math.min(Math.max((Date.now() - s.updatedAt) / 1000, 0), MAX_LATENCY_S) : 0;
     const target = s.currentTime + latency;
-    // O YouTube não aceita velocidade 1,05x: com deriva, só pula.
-    if (Math.abs(target - p.getCurrentTime()) > (s.isPlaying ? 1.5 : 0.4)) p.seekTo(target, true);
     const st = p.getPlayerState();
+    // O YouTube não aceita velocidade 1,05x: com deriva, só pula. Mas não
+    // enquanto carrega (ou logo depois de pular): pular de novo recomeça o
+    // carregamento, num loop. Pausado ou cena nova: aplica já.
+    const drift = Math.abs(target - p.getCurrentTime());
+    const cooling = Date.now() - lastSeekRef.current < SEEK_COOLDOWN_MS;
+    const hold = s.isPlaying && (st === YT_STATE.BUFFERING || cooling) && drift < BIG_JUMP_S;
+    if (drift > (s.isPlaying ? 1.5 : 0.4) && !hold) {
+      p.seekTo(target, true);
+      lastSeekRef.current = Date.now();
+    }
     if (s.isPlaying && st !== YT_STATE.PLAYING && st !== YT_STATE.BUFFERING) {
       p.playVideo();
       // Navegador bloqueou o play automático (precisa de um clique).
@@ -153,6 +165,7 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
 
   useEffect(() => {
     sync();
+    syncRef.current = sync;
   }, [sync]);
 
   if (!s?.active || !videoId) return null;
@@ -179,6 +192,11 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
         </span>
       </div>
 
+      {syncError && canControl && (
+        <div className="absolute inset-x-0 bottom-16 z-10 mx-auto w-fit rounded-full bg-danger/90 px-4 py-2 text-xs font-bold text-white">
+          {syncError}
+        </div>
+      )}
       {(buffering || failed) && !blocked && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <p className="rounded-full bg-black/70 px-4 py-2 text-sm text-white">{failed ?? "Carregando..."}</p>

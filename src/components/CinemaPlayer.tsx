@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useRoomContext } from "@livekit/components-react";
 import { useCinema } from "@/components/CinemaProvider";
-import { MAX_LATENCY_S } from "@/hooks/useCinemaSync";
+import { BIG_JUMP_S, MAX_LATENCY_S, SEEK_COOLDOWN_MS } from "@/hooks/useCinemaSync";
 import { fetchText, langLabel, toVtt } from "@/lib/stremio";
 
 type AudioOpt = { id: string; label: string };
@@ -55,12 +55,13 @@ function fmt(t: number) {
  * usa os botões; os outros só assistem.
  */
 export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => void; onRetry: () => void }) {
-  const { state: s, isHost, canControl, update, stop, setPlayer, failures, reportPlayback } = useCinema();
+  const { state: s, isHost, canControl, update, stop, setPlayer, failures, reportPlayback, syncError } = useCinema();
   const room = useRoomContext();
   const wrapRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const reportedRef = useRef(false);
+  const lastSeekRef = useRef(0);
   const [ready, setReady] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [buffering, setBuffering] = useState(true);
@@ -155,8 +156,17 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
     const latency = s.isPlaying ? Math.min(Math.max((Date.now() - s.updatedAt) / 1000, 0), MAX_LATENCY_S) : 0;
     const target = s.currentTime + latency;
     const drift = target - v.currentTime;
-    if (Math.abs(drift) > (s.isPlaying ? 1.2 : 0.3)) {
+    // Carregando (ou acabou de pular): pular de novo só recomeça o
+    // carregamento, num loop. Espera tocar; o próximo heartbeat acerta.
+    // Pausado ou atraso muito grande (alguém pulou pra outra cena): aplica já.
+    const loading = v.seeking || v.readyState < 3;
+    const cooling = Date.now() - lastSeekRef.current < SEEK_COOLDOWN_MS;
+    const hold = s.isPlaying && (loading || cooling) && Math.abs(drift) < BIG_JUMP_S;
+    if (Math.abs(drift) > (s.isPlaying ? 1.2 : 0.3) && !hold) {
       v.currentTime = target;
+      v.playbackRate = 1;
+      lastSeekRef.current = Date.now();
+    } else if (loading) {
       v.playbackRate = 1;
     } else {
       // Deriva pequena: acelera/desacelera um tiquinho em vez de pular.
@@ -260,6 +270,8 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
         onPlaying={() => {
           setBuffering(false);
           setBlocked(false);
+          // Voltou a tocar depois de carregar: acerta com a sala.
+          sync();
         }}
         onCanPlay={() => setBuffering(false)}
         onError={(e) => {
@@ -299,6 +311,11 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
           <button type="button" onClick={onOpenPicker} className="shrink-0 rounded-full bg-white/20 px-3 py-1 font-bold hover:bg-white/30">
             Trocar stream
           </button>
+        </div>
+      )}
+      {syncError && canControl && (
+        <div className="absolute inset-x-0 bottom-16 z-10 mx-auto w-fit rounded-full bg-danger/90 px-4 py-2 text-xs font-bold text-white">
+          {syncError}
         </div>
       )}
       {(buffering || failed || badUrl) && !blocked && (
