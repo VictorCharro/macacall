@@ -73,10 +73,26 @@ export const CINEMETA: AddonRef = {
   name: "Cinemeta",
 };
 
-const KEY = "macacall-stremio-addons";
+/** Addons que já vêm instalados (a pessoa pode remover/adicionar na aba Addons). */
+export const DEFAULT_ADDONS: AddonRef[] = [
+  CINEMETA,
+  { name: "OpenSubtitles", url: "https://opensubtitles.strem.io/stremio/v1" },
+  {
+    name: "FenixFlix",
+    url: "https://fenixflix.fenixhub.online/qualities=4k,1080p,720p,sd%7Caudio=dublado,legendado%7Ccatalogs=populares_movie,populares_series,recentes_movie,recentes_series/manifest.json",
+  },
+  { name: "FrostStream", url: "https://froststream.cloutteam.com/manifest.json" },
+  {
+    name: "OpenSubtitles v3 Pro",
+    url: "https://opensubtitlesv3-pro.dexter21767.com/eyJsYW5ncyI6WyJwb3J0dWd1ZXNlLWJyIl0sInNvdXJjZSI6ImFsbCIsImFpVHJhbnNsYXRlZCI6dHJ1ZSwiYXV0b0FkanVzdG1lbnQiOnRydWV9/manifest.json",
+  },
+];
+
+// v2: troca da lista padrão (quem tinha só o Cinemeta salvo recebe os novos).
+const KEY = "macacall-stremio-addons-v2";
 const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;
-let cachedList: AddonRef[] = [CINEMETA];
+let cachedList: AddonRef[] = DEFAULT_ADDONS;
 
 /** Candidatos de manifest: o link como veio (ex.: opensubtitles.strem.io/stremio/v1) e com /manifest.json. */
 export function manifestCandidates(input: string): string[] {
@@ -101,7 +117,7 @@ export function loadAddons(): AddonRef[] {
   }
   if (raw === cachedRaw) return cachedList;
   cachedRaw = raw;
-  let list: AddonRef[] = [CINEMETA];
+  let list: AddonRef[] = DEFAULT_ADDONS;
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as unknown;
@@ -156,7 +172,7 @@ export function removeAddon(url: string) {
 }
 
 export function resetAddons() {
-  saveAddons([CINEMETA]);
+  saveAddons(DEFAULT_ADDONS);
 }
 
 export function useAddons() {
@@ -168,7 +184,7 @@ export function useAddons() {
       };
     },
     loadAddons,
-    () => [CINEMETA],
+    () => DEFAULT_ADDONS,
   );
 }
 

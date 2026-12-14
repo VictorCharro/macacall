@@ -540,7 +540,7 @@ function AddonsTab() {
         {addons.length === 0 && <p className="text-sm text-muted">Nenhum addon instalado.</p>}
       </div>
       <button type="button" onClick={resetAddons} className="mt-3 text-xs font-semibold text-muted hover:text-accent">
-        Restaurar padrão (só Cinemeta)
+        Restaurar addons padrão
       </button>
     </>
   );
