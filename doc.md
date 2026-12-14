@@ -24,8 +24,17 @@ do app** -- o resto é secundário.
 
 - **Next.js 16** (App Router). Só uma página (`/`) renderizada 100% no
   navegador (`AppEntry` → `dynamic(..., { ssr: false })`) e uma rota de API.
-- **LiveKit Cloud**: voz, vídeo, tela **e** o "servidor" (presença + chat).
+- **LiveKit próprio** (desde 14/12/2026; antes era LiveKit Cloud, que
+  estourou a cota grátis): voz, vídeo, tela **e** o "servidor" (presença +
+  chat). Roda numa VM da Oracle com Docker, config em `server/livekit/`
+  (`install.sh` + `docker-compose.yml`: `livekit-server` + Caddy pro
+  HTTPS/WSS, rede host, mídia numa porta UDP só 7882, fallback TCP 7881,
+  TURN UDP 3478). Domínio padrão `<ip>.sslip.io` (sem precisar comprar).
   Env vars na Vercel: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`.
+  O servidor só repassa (SFU), não recodifica: 4K/60 e áudio estéreo passam
+  iguais; o limite é a banda da VM. **Krisp** (supressão de ruído) só existe
+  no Cloud: `CallLiveKitSession` só liga o `NoiseFilter` se a URL for
+  `*.livekit.cloud`; no servidor próprio fica a supressão do navegador.
 - **Tailwind CSS v4** (tokens em `src/app/globals.css`), **lucide-react**.
 - Deploy: Vercel, projeto `macacall`, push na `master` publica sozinho.
 - **App desktop (Windows)**: pasta `desktop/`, Electron apontando pro site.

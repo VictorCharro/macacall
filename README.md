@@ -42,7 +42,9 @@ sem banco de dados: abre, digita o nome e entra.
 
 ## Como funciona
 
-- **Next.js 16 + LiveKit (Cloud).** Voz, vídeo e tela vão pelo LiveKit.
+- **Next.js 16 + LiveKit (servidor próprio).** Voz, vídeo e tela vão por um
+  LiveKit nosso, numa VM da Oracle (`server/livekit/`). Saiu do LiveKit Cloud
+  em dez/2026 porque a cota grátis acabava.
 - **Sem banco:** todo mundo com o app aberto fica numa sala invisível do
   LiveKit (o "lobby"). Dela vêm a lista de quem está online, quem está em qual
   call, o chat (text streams) e os arquivos (byte streams). O histórico do chat
@@ -50,6 +52,24 @@ sem banco de dados: abre, digita o nome e entra.
 - **App desktop:** Electron que abre o site da Vercel (pasta `desktop/`),
   mais um helper nativo em C++ (`desktop/native/audiocap.cpp`) pra capturar
   o som por app e detectar o jogo em primeiro plano.
+
+## Servidor de voz (LiveKit próprio)
+
+Fica em `server/livekit/`: `docker-compose.yml` (LiveKit + Caddy pro HTTPS)
+e `install.sh`, que gera a config e a chave, libera o firewall da VM e sobe
+tudo. Na VM:
+
+```bash
+git clone https://github.com/VictorCharro/macacall.git
+cd macacall/server/livekit
+./install.sh                         # sem domínio: usa <ip>.sslip.io
+# ou: DOMAIN=voz.meudominio.com ./install.sh
+```
+
+Na Oracle Cloud, a Security List da VCN precisa liberar (Ingress, origem
+`0.0.0.0/0`): TCP 80, 443, 7881 e UDP 7882, 3478. O script mostra no fim os
+valores de `LIVEKIT_URL`, `LIVEKIT_API_KEY` e `LIVEKIT_API_SECRET` pra pôr
+na Vercel. Atualizar o servidor: `docker compose pull && docker compose up -d`.
 
 Detalhes de arquitetura, decisões e bugs já resolvidos estão em
 [`doc.md`](doc.md).

@@ -114,7 +114,9 @@ export default function CallLiveKitSession({
       <SpeakingTracker />
       <OverlaySync />
       <CallRoomRef roomRef={roomRef} />
-      <NoiseFilter />
+      {/* Krisp só existe no LiveKit Cloud; no servidor próprio fica a
+          supressão de ruído do próprio navegador (sempre ligada). */}
+      {isLiveKitCloud(serverUrl) && <NoiseFilter />}
       <CallDeviceSync
         micEnabled={micEnabled}
         deafened={deafened}
@@ -128,6 +130,14 @@ export default function CallLiveKitSession({
       <CinemaProvider>{children}</CinemaProvider>
     </LiveKitRoom>
   );
+}
+
+function isLiveKitCloud(url: string) {
+  try {
+    return new URL(url).hostname.endsWith(".livekit.cloud");
+  } catch {
+    return false;
+  }
 }
 
 /** Turns on LiveKit Cloud's Krisp-based noise cancellation for the local mic

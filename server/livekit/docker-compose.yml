@@ -1,0 +1,26 @@
+# Servidor LiveKit próprio do MacaCall (substitui o LiveKit Cloud).
+# Sobe com: ./install.sh  (gera livekit.yaml e Caddyfile e chama este compose)
+# Rede "host" de propósito: o WebRTC precisa das portas UDP/TCP direto na VM,
+# sem NAT do Docker no meio (menos latência, menos CPU).
+services:
+  livekit:
+    image: livekit/livekit-server:latest
+    command: --config /etc/livekit.yaml
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+
+  caddy:
+    # HTTPS/WSS na 443 com certificado automático (Let's Encrypt).
+    image: caddy:2
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
