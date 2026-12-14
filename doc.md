@@ -181,6 +181,17 @@ do app** -- o resto é secundário.
     - Pacote reliable do LiveKit tem limite de 15 KiB: `encodeState` corta
       legendas até caber em 14 000 bytes; se nem assim, ou se o envio falhar
       duas vezes, `syncError` aparece pra quem controla.
+  - **Cinema na grade (dez/2026):** o player do Cinema é mais um quadro
+    (`CINEMA_KEY` em `stageItems`, o primeiro; destaque padrão enquanto
+    ativo). Dá pra clicar em outra tela pra destacar, ir pra grade (botão de
+    grade ao lado da setinha, porque o clique no player é dos controles) e
+    clicar no Cinema pra voltar. O player NUNCA troca de lugar no DOM (mover
+    um `<video>`/iframe recarrega o filme): fica montado uma vez numa camada
+    `absolute` do palco e é posicionado por cima do `CinemaSlot` (medido a
+    cada render + ResizeObserver + scroll). Sem slot visível (faixa
+    escondida) fica oculto e tocando. Os avisos vermelhos (alguém não
+    conseguiu tocar / falha de sync) têm X; fechado fica fechado até mudar
+    quem falhou.
 
 - **YouTube no Cinema** (`lib/youtube.ts`, `YouTubeCinemaPlayer.tsx`,
   `YouTubeLink.tsx`): no botão de claquete, colar um link do YouTube começa o

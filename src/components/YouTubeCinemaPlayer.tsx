@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Film, Maximize, MonitorPlay, Pause, Play, Square, Users, Volume2, VolumeX } from "lucide-react";
+import { Film, Maximize, MonitorPlay, Pause, Play, Square, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useRoomContext } from "@livekit/components-react";
 import { useCinema } from "@/components/CinemaProvider";
 import { BIG_JUMP_S, MAX_LATENCY_S, SEEK_COOLDOWN_MS } from "@/hooks/useCinemaSync";
@@ -39,6 +39,7 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
   const [seek, setSeek] = useState<number | null>(null);
   const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
+  const [hiddenSync, setHiddenSync] = useState<string | null>(null);
   const videoId = youtubeIdFromStream(s?.streamUrl);
 
   useEffect(() => {
@@ -192,9 +193,18 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
         </span>
       </div>
 
-      {syncError && canControl && (
-        <div className="absolute inset-x-0 bottom-16 z-10 mx-auto w-fit rounded-full bg-danger/90 px-4 py-2 text-xs font-bold text-white">
+      {syncError && canControl && syncError !== hiddenSync && (
+        <div className="absolute inset-x-0 bottom-16 z-10 mx-auto flex w-fit items-center gap-2 rounded-full bg-danger/90 py-1.5 pl-4 pr-1.5 text-xs font-bold text-white">
           {syncError}
+          <button
+            type="button"
+            onClick={() => setHiddenSync(syncError)}
+            title="Fechar aviso"
+            aria-label="Fechar aviso"
+            className="shrink-0 rounded-full p-1 hover:bg-white/20"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
       {(buffering || failed) && !blocked && (

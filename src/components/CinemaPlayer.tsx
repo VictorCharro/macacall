@@ -14,6 +14,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { useRoomContext } from "@livekit/components-react";
 import { useCinema } from "@/components/CinemaProvider";
@@ -77,6 +78,10 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
   const [audios, setAudios] = useState<AudioOpt[]>([]);
   const [audioId, setAudioId] = useState<string | null>(null);
   const [menu, setMenu] = useState<"sub" | "audio" | null>(null);
+  // Avisos vermelhos com X: fechado fica fechado até mudar quem falhou.
+  const failSig = failures.map((f) => `${f.identity}:${f.code}`).join("|");
+  const [hiddenFail, setHiddenFail] = useState("");
+  const [hiddenSync, setHiddenSync] = useState<string | null>(null);
 
   const streamUrl = s?.streamUrl ?? "";
   // O pai usa key={streamUrl}: trocar o stream remonta o player (estado zerado).
@@ -301,7 +306,7 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
         </span>
       </div>
 
-      {canControl && failures.length > 0 && (
+      {canControl && failures.length > 0 && failSig !== hiddenFail && (
         <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 bg-danger/90 px-4 py-2 text-xs text-white">
           <span className="min-w-0 flex-1">
             {failures.map((f) => f.name).join(", ")}{" "}
@@ -311,11 +316,29 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
           <button type="button" onClick={onOpenPicker} className="shrink-0 rounded-full bg-white/20 px-3 py-1 font-bold hover:bg-white/30">
             Trocar stream
           </button>
+          <button
+            type="button"
+            onClick={() => setHiddenFail(failSig)}
+            title="Fechar aviso"
+            aria-label="Fechar aviso"
+            className="shrink-0 rounded-full p-1 hover:bg-white/20"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
-      {syncError && canControl && (
-        <div className="absolute inset-x-0 bottom-16 z-10 mx-auto w-fit rounded-full bg-danger/90 px-4 py-2 text-xs font-bold text-white">
+      {syncError && canControl && syncError !== hiddenSync && (
+        <div className="absolute inset-x-0 bottom-16 z-10 mx-auto flex w-fit items-center gap-2 rounded-full bg-danger/90 py-1.5 pl-4 pr-1.5 text-xs font-bold text-white">
           {syncError}
+          <button
+            type="button"
+            onClick={() => setHiddenSync(syncError)}
+            title="Fechar aviso"
+            aria-label="Fechar aviso"
+            className="shrink-0 rounded-full p-1 hover:bg-white/20"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
       {(buffering || failed || badUrl) && !blocked && (
