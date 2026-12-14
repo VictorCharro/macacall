@@ -166,6 +166,14 @@ do app** -- o resto é secundário.
     torto. Volume, legenda (SRT->VTT local) e faixa de áudio (hls.js /
     `audioTracks`) são só de quem assiste.
 
+- **YouTube no Cinema** (`lib/youtube.ts`, `YouTubeCinemaPlayer.tsx`,
+  `YouTubeLink.tsx`): no botão de claquete, colar um link do YouTube começa o
+  cinema com `streamUrl = https://www.youtube.com/watch?v=ID` (mesmo
+  `useCinemaSync`, sem mudar o protocolo). O CallStage vê que é YouTube e usa
+  o player oficial embutido (IFrame API, `controls: 0`) em vez do <video>;
+  cada um toca no próprio PC. Sync igual ao do cinema, mas só pula (o YouTube
+  não aceita 1,05x). Título vem do oEmbed do YouTube. Autoplay bloqueado:
+  botão "Clique pra assistir junto".
 - **Painel de transmissão** (`SharePanel.tsx`, no canto inferior esquerdo,
   em volta do "Voz conectada"): telas ao vivo com nome/ícone da janela (o
   desktop manda `share-source-picked` ao escolher no seletor), botões

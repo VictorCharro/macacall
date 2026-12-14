@@ -5,6 +5,7 @@ import { useLocalParticipant, useParticipants } from "@livekit/components-react"
 import { ParticipantEvent, Track } from "livekit-client";
 import { Clapperboard, MonitorPlay, X } from "lucide-react";
 import { CinemaPanel } from "@/components/CinemaPanel";
+import { YouTubeLinkForm } from "@/components/YouTubeLink";
 import { useCinema } from "@/components/CinemaProvider";
 import { isCinemaName, primaryScreenPub, startCinema, stopAllScreens } from "@/lib/screenShare";
 
@@ -151,6 +152,16 @@ export function CinemaButton() {
                 Todo mundo assiste junto, sincronizado, com legenda e áudio à sua escolha. Usa os addons
                 do Stremio (aba Addons).
               </p>
+              <p className="mb-2 flex items-center gap-2 text-xs font-bold text-accent">
+                <MonitorPlay className="h-4 w-4 text-danger" />
+                YouTube
+              </p>
+              <p className="mb-2 text-[11px] text-muted">
+                Cole o link: cada um assiste no próprio PC, sincronizado.
+              </p>
+              <div className="mb-4">
+                <YouTubeLinkForm onDone={() => setOpen(false)} />
+              </div>
               <p className="mb-2 flex items-center gap-2 text-xs font-bold text-accent">
                 <MonitorPlay className="h-4 w-4 text-muted" />
                 Compartilhar janela do Stremio

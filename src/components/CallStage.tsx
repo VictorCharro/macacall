@@ -58,6 +58,9 @@ import { ShareMenu } from "@/components/SharePanel";
 import { CinemaButton } from "@/components/CinemaButton";
 import { CinemaPanel } from "@/components/CinemaPanel";
 import { CinemaPlayer } from "@/components/CinemaPlayer";
+import { YouTubeCinemaPlayer } from "@/components/YouTubeCinemaPlayer";
+import { YouTubeLinkModal } from "@/components/YouTubeLink";
+import { youtubeIdFromStream } from "@/lib/youtube";
 import { useCinema } from "@/components/CinemaProvider";
 import { avatarUrl } from "@/lib/avatar";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
@@ -134,6 +137,7 @@ export function CallInterface({
 
   const cinema = useCinema();
   const [cinemaPicker, setCinemaPicker] = useState(false);
+  const [youtubePicker, setYoutubePicker] = useState(false);
   const [screensOnly, setScreensOnly] = useScreensOnly();
   const [stripHidden, setStripHidden] = useStoredFlag("macacall-hide-strip");
   const allStageItems: StageItem[] = [
@@ -321,7 +325,11 @@ export function CallInterface({
   // Cinema integrado: o player toma o destaque e o resto vira faixa embaixo.
   const stageContent = cinema.state?.active ? (
     <div className="flex h-full flex-col gap-2">
-      <CinemaPlayer key={cinema.state.streamUrl} onOpenPicker={() => setCinemaPicker(true)} />
+      {youtubeIdFromStream(cinema.state.streamUrl) ? (
+        <YouTubeCinemaPlayer key={cinema.state.streamUrl} onOpenPicker={() => setYoutubePicker(true)} />
+      ) : (
+        <CinemaPlayer key={cinema.state.streamUrl} onOpenPicker={() => setCinemaPicker(true)} />
+      )}
       {stageItems.length > 0 && (
         <div className="flex shrink-0 gap-3 overflow-x-auto py-1">
           {stageItems.map((i) => (
@@ -338,6 +346,7 @@ export function CallInterface({
         </div>
       )}
       {cinemaPicker && <CinemaPanel onClose={() => setCinemaPicker(false)} />}
+      {youtubePicker && <YouTubeLinkModal onClose={() => setYoutubePicker(false)} />}
     </div>
   ) : (
     regularContent

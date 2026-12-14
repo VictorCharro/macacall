@@ -1,0 +1,305 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Film, Maximize, MonitorPlay, Pause, Play, Square, Users, Volume2, VolumeX } from "lucide-react";
+import { useRoomContext } from "@livekit/components-react";
+import { useCinema } from "@/components/CinemaProvider";
+import { MAX_LATENCY_S } from "@/hooks/useCinemaSync";
+import { loadYouTubeApi, YT_STATE, youtubeIdFromStream, type YTPlayer } from "@/lib/youtube";
+
+function fmt(t: number) {
+  if (!Number.isFinite(t) || t < 0) t = 0;
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = Math.floor(t % 60);
+  const mm = h ? String(m).padStart(2, "0") : String(m);
+  return `${h ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
+}
+
+/**
+ * Cinema com YouTube: cada pessoa toca o vídeo no player oficial do YouTube,
+ * no próprio PC (qualidade cheia, nada passa pela call), e o estado
+ * compartilhado do cinema (useCinemaSync) manda play/pause/posição. Volume é
+ * só seu. Mesma regra de controle do cinema: quem criou, ou todos se liberado.
+ */
+export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
+  const { state: s, isHost, canControl, update, stop, setPlayer } = useCinema();
+  const room = useRoomContext();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const playerRef = useRef<YTPlayer | null>(null);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [buffering, setBuffering] = useState(true);
+  const [blocked, setBlocked] = useState(false);
+  const [cur, setCur] = useState(0);
+  const [dur, setDur] = useState(0);
+  const [seek, setSeek] = useState<number | null>(null);
+  const [volume, setVolume] = useState(100);
+  const [muted, setMuted] = useState(false);
+  const videoId = youtubeIdFromStream(s?.streamUrl);
+
+  useEffect(() => {
+    setPlayer({ getTime: () => playerRef.current?.getCurrentTime() ?? 0 });
+    return () => setPlayer(null);
+  }, [setPlayer]);
+
+  // Fim do vídeo: o host pausa pra todos (refs pra não recriar o player).
+  const isHostRef = useRef(isHost);
+  const updateRef = useRef(update);
+  useEffect(() => {
+    isHostRef.current = isHost;
+    updateRef.current = update;
+  }, [isHost, update]);
+
+  // Cria o player oficial do YouTube (o pai remonta ao trocar de vídeo).
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || !videoId) return;
+    let cancelled = false;
+    let player: YTPlayer | null = null;
+    const mount = document.createElement("div");
+    el.appendChild(mount);
+    loadYouTubeApi()
+      .then((YT) => {
+        if (cancelled) return;
+        player = new YT.Player(mount, {
+          videoId,
+          width: "100%",
+          height: "100%",
+          playerVars: {
+            controls: 0,
+            disablekb: 1,
+            rel: 0,
+            playsinline: 1,
+            modestbranding: 1,
+            iv_load_policy: 3,
+            origin: window.location.origin,
+          },
+          events: {
+            onReady: () => {
+              if (cancelled) return;
+              playerRef.current = player;
+              setDur(player?.getDuration() ?? 0);
+              setReady(true);
+              setBuffering(false);
+            },
+            onStateChange: (e) => {
+              if (e.data === YT_STATE.BUFFERING) setBuffering(true);
+              if (e.data === YT_STATE.PLAYING) {
+                setBuffering(false);
+                setBlocked(false);
+                setDur(player?.getDuration() ?? 0);
+              }
+              if (e.data === YT_STATE.PAUSED || e.data === YT_STATE.CUED) setBuffering(false);
+              if (e.data === YT_STATE.ENDED && isHostRef.current) updateRef.current({ isPlaying: false });
+            },
+            onError: (e) => {
+              setFailed(
+                e.data === 101 || e.data === 150
+                  ? "O dono desse vídeo não deixa ele tocar fora do YouTube."
+                  : "Esse vídeo não carregou. Confere o link.",
+              );
+            },
+          },
+        });
+      })
+      .catch(() => setFailed("Não deu pra carregar o player do YouTube."));
+    return () => {
+      cancelled = true;
+      playerRef.current = null;
+      try {
+        player?.destroy();
+      } catch {
+        // já foi
+      }
+      mount.remove();
+    };
+  }, [videoId]);
+
+  // Relógio da barra (o player do YouTube não avisa o tempo sozinho).
+  useEffect(() => {
+    if (!ready) return;
+    const id = setInterval(() => {
+      const p = playerRef.current;
+      if (!p) return;
+      if (seek === null) setCur(p.getCurrentTime());
+      const d = p.getDuration();
+      if (d) setDur(d);
+    }, 500);
+    return () => clearInterval(id);
+  }, [ready, seek]);
+
+  // Aplica o estado compartilhado no player.
+  const sync = useCallback(() => {
+    const p = playerRef.current;
+    if (!p || !s || !ready) return;
+    const latency = s.isPlaying ? Math.min(Math.max((Date.now() - s.updatedAt) / 1000, 0), MAX_LATENCY_S) : 0;
+    const target = s.currentTime + latency;
+    // O YouTube não aceita velocidade 1,05x: com deriva, só pula.
+    if (Math.abs(target - p.getCurrentTime()) > (s.isPlaying ? 1.5 : 0.4)) p.seekTo(target, true);
+    const st = p.getPlayerState();
+    if (s.isPlaying && st !== YT_STATE.PLAYING && st !== YT_STATE.BUFFERING) {
+      p.playVideo();
+      // Navegador bloqueou o play automático (precisa de um clique).
+      setTimeout(() => {
+        const now = playerRef.current?.getPlayerState();
+        if (now !== YT_STATE.PLAYING && now !== YT_STATE.BUFFERING) setBlocked(true);
+      }, 2500);
+    } else if (!s.isPlaying && st === YT_STATE.PLAYING) {
+      p.pauseVideo();
+    }
+  }, [s, ready]);
+
+  useEffect(() => {
+    sync();
+  }, [sync]);
+
+  if (!s?.active || !videoId) return null;
+  const host = room.getParticipantByIdentity(s.hostIdentity);
+  const hostName = isHost ? "você" : host?.name || "o host";
+  const shown = seek ?? cur;
+  const btn =
+    "flex h-8 w-8 items-center justify-center rounded-full text-white/90 transition hover:bg-white/20 disabled:opacity-40 disabled:hover:bg-transparent";
+
+  return (
+    <div
+      ref={wrapRef}
+      className="group relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-black"
+    >
+      {/* O iframe não recebe clique: os controles são os nossos (sincronizados). */}
+      <div ref={hostRef} className="pointer-events-none min-h-0 flex-1 [&>iframe]:h-full [&>iframe]:w-full" />
+
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3 text-sm text-white opacity-0 transition group-hover:opacity-100">
+        <MonitorPlay className="h-4 w-4 text-danger" />
+        <span className="truncate font-bold">{s.title}</span>
+        <span className="ml-auto flex items-center gap-1 text-xs text-white/70">
+          <Users className="h-3.5 w-3.5" />
+          {s.allowEveryoneControl ? "Todos controlam" : `Só ${hostName} controla`}
+        </span>
+      </div>
+
+      {(buffering || failed) && !blocked && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <p className="rounded-full bg-black/70 px-4 py-2 text-sm text-white">{failed ?? "Carregando..."}</p>
+        </div>
+      )}
+      {blocked && !failed && (
+        <button
+          type="button"
+          onClick={() => {
+            playerRef.current?.playVideo();
+            setBlocked(false);
+          }}
+          className="absolute inset-0 flex items-center justify-center bg-black/60 text-white"
+        >
+          <span className="flex items-center gap-2 rounded-full bg-primary px-5 py-3 font-bold">
+            <Play className="h-5 w-5" /> Clique pra assistir junto
+          </span>
+        </button>
+      )}
+
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pb-3 pt-8 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+        <input
+          type="range"
+          min={0}
+          max={dur || 0}
+          step={0.5}
+          value={Math.min(shown, dur || 0)}
+          disabled={!canControl || !ready}
+          title={canControl ? "Pular" : `Só ${hostName} controla`}
+          onChange={(e) => setSeek(Number(e.target.value))}
+          onPointerUp={() => {
+            if (seek !== null) update({ currentTime: seek });
+            setSeek(null);
+          }}
+          onKeyUp={() => {
+            if (seek !== null) update({ currentTime: seek });
+            setSeek(null);
+          }}
+          className="mb-1 h-1 w-full cursor-pointer accent-primary disabled:cursor-not-allowed"
+        />
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className={btn}
+            disabled={!canControl}
+            title={canControl ? (s.isPlaying ? "Pausar" : "Tocar") : `Só ${hostName} controla`}
+            onClick={() => update({ isPlaying: !s.isPlaying })}
+          >
+            {s.isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          </button>
+          <span className="px-2 text-xs tabular-nums text-white/80">
+            {fmt(shown)} / {fmt(dur)}
+          </span>
+          <button
+            type="button"
+            className={btn}
+            title={muted ? "Ativar som" : "Silenciar (só pra você)"}
+            onClick={() => {
+              const p = playerRef.current;
+              if (!p) return;
+              if (muted) p.unMute();
+              else p.mute();
+              setMuted(!muted);
+            }}
+          >
+            {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={muted ? 0 : volume}
+            title="Volume (só pra você)"
+            onChange={(e) => {
+              const p = playerRef.current;
+              const v = Number(e.target.value);
+              setVolume(v);
+              if (!p) return;
+              p.setVolume(v);
+              if (muted) {
+                p.unMute();
+                setMuted(false);
+              }
+            }}
+            className="h-1 w-20 cursor-pointer accent-primary"
+          />
+          <span className="flex-1" />
+          {canControl && (
+            <button type="button" className={btn} title="Trocar vídeo" onClick={onOpenPicker}>
+              <Film className="h-4 w-4" />
+            </button>
+          )}
+          {isHost && (
+            <button
+              type="button"
+              className={btn}
+              title={s.allowEveryoneControl ? "Só eu controlo" : "Liberar controle pra todos"}
+              onClick={() => update({ allowEveryoneControl: !s.allowEveryoneControl })}
+            >
+              <Users className={`h-4 w-4 ${s.allowEveryoneControl ? "text-secondary" : ""}`} />
+            </button>
+          )}
+          {canControl && (
+            <button type="button" className={btn} title="Encerrar" onClick={stop}>
+              <Square className="h-4 w-4 text-danger" />
+            </button>
+          )}
+          <button
+            type="button"
+            className={btn}
+            title="Tela cheia"
+            onClick={() => {
+              if (document.fullscreenElement) void document.exitFullscreen();
+              else void wrapRef.current?.requestFullscreen();
+            }}
+          >
+            <Maximize className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
