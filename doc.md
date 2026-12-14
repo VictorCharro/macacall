@@ -120,8 +120,12 @@ do app** -- o resto é secundário.
   call (embrulha em `<LiveKitRoom>`), o que **remonta** tudo abaixo dele --
   por isso canal selecionado, chat e conexão do lobby ficam no
   `LobbyProvider`, acima.
-- O lobby reconecta sozinho (3s após cair, 5s após erro de token) e reaplica
-  a presença ao reconectar.
+- O lobby reconecta sozinho e reaplica a presença ao reconectar. Cada
+  retentativa usa uma **Room nova** (a antiga é desmontada pela cleanup do
+  efeito), com espera crescente 3s, 6s, 12s... até 60s (zera ao conectar).
+  Timeout via `websocketTimeout`/`peerConnectionTimeout` do SDK, não
+  `Promise.race`. Se o Chrome responder "Cannot create so many
+  PeerConnections", a página recarrega (no máx. 1x a cada 2 min).
 
 ## Voz e tela (LiveKit)
 
@@ -568,6 +572,12 @@ tray, ícone, auto-update). Detalhes completos em `desktop/README.md`
   sobrepostos na lista de membros.
 
 ## Bugs estruturais já resolvidos (não reintroduzir)
+
+- **PeerConnections esgotadas no lobby** (14/12/2026): com a cota do LiveKit
+  Cloud estourada, o lobby tentava de novo a cada 5s na mesma Room, com
+  `Promise.race` deixando conexões rodando por trás. Depois de horas o Chrome
+  recusava criar PeerConnection. Não voltar a reusar a Room nem a retentar sem
+  backoff (ver "Como funciona sem banco").
 
 1. **Flexbox `min-height: auto` trap**: qualquer container com `flex-1` que
    também precisa de `overflow-y-auto` no filho **precisa de `min-h-0`**,

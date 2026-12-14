@@ -293,8 +293,29 @@ function toMember(p: Participant): Member {
   };
 }
 
+function newLobbyRoom() {
+  return new Room({ adaptiveStream: false, dynacast: false });
+}
+
+const RELOAD_KEY = "macacall-pc-reload";
+function reloadAllowed() {
+  try {
+    const last = Number(sessionStorage.getItem(RELOAD_KEY) ?? 0);
+    if (Date.now() - last < 120_000) return false;
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function LobbyProvider({ children }: { children: React.ReactNode }) {
-  const [room] = useState(() => new Room({ adaptiveStream: false, dynacast: false }));
+  // A Room é trocada por uma nova a cada falha (ver connect abaixo): reusar a
+  // mesma Room em retentativas infinitas deixava PeerConnections presas e o
+  // Chrome acabava recusando criar mais ("Cannot create so many
+  // PeerConnections") -- aconteceu quando a cota do LiveKit Cloud estourou.
+  const [room, setRoom] = useState(newLobbyRoom);
+  const failuresRef = useRef(0);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
@@ -337,6 +358,7 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let connecting = false;
 
     async function readJson(reader: TextStreamReader) {
       const text = await reader.readAll();
@@ -427,12 +449,21 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
         bump();
       })
       .on(RoomEvent.Disconnected, () => {
-        if (cancelled) return;
-        clearTimeout(retry);
-        retry = setTimeout(connect, 3000);
+        if (cancelled || connecting) return;
+        scheduleRetry();
       });
 
-    let connecting = false;
+    /** Tenta de novo numa Room nova (a cleanup deste efeito desmonta a
+     * antiga), com espera crescente: 3s, 6s, 12s... até 60s. */
+    function scheduleRetry() {
+      clearTimeout(retry);
+      const wait = Math.min(3000 * 2 ** failuresRef.current, 60_000);
+      failuresRef.current += 1;
+      retry = setTimeout(() => {
+        if (!cancelled) setRoom(newLobbyRoom());
+      }, wait);
+    }
+
 
     async function connect() {
       if (cancelled || connecting || room.state === ConnectionState.Connected) return;
@@ -450,12 +481,15 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "Não deu pra conectar");
         if (cancelled) return;
-        await Promise.race([
-          room.connect(data.url, data.token, { autoSubscribe: false }),
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error("o servidor de voz não respondeu")), 15000),
-          ),
-        ]);
+        // Timeouts do próprio SDK (em vez de Promise.race): assim uma tentativa
+        // lenta é abortada e limpa de verdade, nunca fica rodando por trás.
+        await room.connect(data.url, data.token, {
+          autoSubscribe: false,
+          websocketTimeout: 15_000,
+          peerConnectionTimeout: 15_000,
+        });
+        if (cancelled) return;
+        failuresRef.current = 0;
         setError(null);
         const presence = presenceRef.current;
         if (Object.keys(presence).length > 0) {
@@ -466,10 +500,17 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
         bump();
       } catch (e) {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : "Não deu pra conectar");
+        const message = e instanceof Error ? e.message : "Não deu pra conectar";
+        setError(message);
         await room.disconnect().catch(() => {});
-        clearTimeout(retry);
-        retry = setTimeout(connect, 5000);
+        if (cancelled) return;
+        // Se o navegador já esgotou as PeerConnections, só recarregar a página
+        // libera. No máximo uma vez a cada 2 min, pra não entrar em loop.
+        if (/so many PeerConnections/i.test(message) && reloadAllowed()) {
+          window.location.reload();
+          return;
+        }
+        scheduleRetry();
       } finally {
         connecting = false;
       }
