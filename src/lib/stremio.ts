@@ -199,19 +199,32 @@ class HttpError extends Error {
 // Hosts que já falharam direto (CORS/rede): vão direto pro proxy.
 const viaProxy = new Set<string>();
 
+const DIRECT_TIMEOUT_MS = 10_000;
+const PROXY_TIMEOUT_MS = 25_000;
+
+function withTimeout(signal: AbortSignal | undefined, ms: number) {
+  const t = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, t]) : t;
+}
+
 async function request(url: string, signal?: AbortSignal): Promise<Response> {
   const host = new URL(url).host;
   if (!viaProxy.has(host)) {
     try {
-      const res = await fetch(url, { signal });
+      const res = await fetch(url, { signal: withTimeout(signal, DIRECT_TIMEOUT_MS) });
       if (!res.ok) throw new HttpError(res.status);
       return res;
     } catch (e) {
-      if (e instanceof HttpError || (e instanceof Error && e.name === "AbortError")) throw e;
+      // Erro HTTP, cancelamento ou demora: o proxy não ajudaria. Só falha de rede/CORS cai nele.
+      if (e instanceof HttpError || (e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError"))) {
+        throw e;
+      }
       viaProxy.add(host);
     }
   }
-  const res = await fetch(`/api/stremio-proxy?url=${encodeURIComponent(url)}`, { signal });
+  const res = await fetch(`/api/stremio-proxy?url=${encodeURIComponent(url)}`, {
+    signal: withTimeout(signal, PROXY_TIMEOUT_MS),
+  });
   if (!res.ok) throw new HttpError(res.status);
   return res;
 }
@@ -262,40 +275,51 @@ function supports(m: AddonManifest, resource: string, type: string, id: string) 
 export type AddonReport = {
   addon: string;
   /** "ok" respondeu; "skip" não oferece esse recurso; "error" falhou. */
-  status: "ok" | "skip" | "error";
+  status: "pending" | "ok" | "skip" | "error";
   count: number;
   error?: string;
 };
 
 function errText(e: unknown) {
   if (e instanceof HttpError) return `HTTP ${e.status}`;
+  if (e instanceof Error && e.name === "TimeoutError") return "demorou demais";
   return e instanceof Error && e.message ? e.message : "falhou";
 }
 
-/** Roda a tarefa em todos os addons que suportam o recurso; ignora os que falham (e conta no relatório). */
+/**
+ * Roda a tarefa em todos os addons que suportam o recurso; os que falham ou
+ * demoram entram no relatório. `onUpdate` é chamado a cada addon que responde,
+ * pra tela mostrar resultado parcial sem esperar o mais lento.
+ */
 async function eachAddon<T>(
   resource: string,
   type: string,
   id: string,
   task: (addon: AddonRef, base: string, manifest: AddonManifest) => Promise<T[]>,
   signal?: AbortSignal,
+  onUpdate?: (items: T[], report: AddonReport[]) => void,
 ): Promise<{ items: T[]; report: AddonReport[] }> {
-  const results = await Promise.allSettled(
-    loadAddons().map(async (addon) => {
-      const manifest = await getManifest(addon);
-      if (!supports(manifest, resource, type, id)) return null;
-      return task(addon, baseUrl(addon), manifest);
+  const addons = loadAddons();
+  const lists: T[][] = addons.map(() => []);
+  const report: AddonReport[] = addons.map((a) => ({ addon: a.name, status: "pending", count: 0 }));
+  await Promise.all(
+    addons.map(async (addon, i) => {
+      try {
+        const manifest = await getManifest(addon);
+        if (!supports(manifest, resource, type, id)) {
+          report[i] = { addon: addon.name, status: "skip", count: 0 };
+        } else {
+          lists[i] = await task(addon, baseUrl(addon), manifest);
+          report[i] = { addon: addon.name, status: "ok", count: lists[i].length };
+        }
+      } catch (e) {
+        report[i] = { addon: addon.name, status: "error", count: 0, error: errText(e) };
+      }
+      if (!signal?.aborted) onUpdate?.(lists.flat(), [...report]);
     }),
   );
   signal?.throwIfAborted();
-  const addons = loadAddons();
-  const report = results.map((r, i): AddonReport => {
-    const addon = addons[i].name;
-    if (r.status === "rejected") return { addon, status: "error", count: 0, error: errText(r.reason) };
-    if (r.value === null) return { addon, status: "skip", count: 0 };
-    return { addon, status: "ok", count: r.value.length };
-  });
-  return { items: results.flatMap((r) => (r.status === "fulfilled" && r.value ? r.value : [])), report };
+  return { items: lists.flat(), report };
 }
 
 /* --------------------------------- catálogo -------------------------------- */
@@ -469,8 +493,14 @@ export async function getStreams(
   type: StremioType,
   id: string,
   signal?: AbortSignal,
+  onUpdate?: (streams: StreamOption[], report: AddonReport[]) => void,
 ): Promise<{ streams: StreamOption[]; report: AddonReport[] }> {
-  const { items: all, report } = await eachAddon(
+  const sort = (all: StreamOption[]) =>
+    all
+      .map((s, i) => ({ s, i }))
+      .sort((a, b) => score(b.s) - score(a.s) || a.i - b.i)
+      .map((x) => x.s);
+  const { items, report } = await eachAddon(
     "stream",
     type,
     id,
@@ -484,12 +514,9 @@ export async function getStreams(
         .filter((s): s is StreamOption => s !== null);
     },
     signal,
+    onUpdate && ((all, r) => onUpdate(sort(all), r)),
   );
-  const streams = all
-    .map((s, i) => ({ s, i }))
-    .sort((a, b) => score(b.s) - score(a.s) || a.i - b.i)
-    .map((x) => x.s);
-  return { streams, report };
+  return { streams: sort(items), report };
 }
 
 export function isPlayable(s: StreamOption) {

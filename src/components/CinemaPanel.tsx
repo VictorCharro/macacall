@@ -321,14 +321,19 @@ function Streams({
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   const [error, setError] = useState(false);
   const [streamReport, setStreamReport] = useState<AddonReport[]>([]);
+  const [streamsDone, setStreamsDone] = useState(false);
   const [subReport, setSubReport] = useState<AddonReport[]>([]);
 
   useEffect(() => {
     const ctl = new AbortController();
-    getStreams(item.type, id, ctl.signal)
+    getStreams(item.type, id, ctl.signal, (partial, report) => {
+      setStreams(partial);
+      setStreamReport(report);
+    })
       .then((r) => {
         setStreams(r.streams);
         setStreamReport(r.report);
+        setStreamsDone(true);
       })
       .catch(() => !ctl.signal.aborted && setError(true));
     getSubtitles(item.type, id, ctl.signal)
@@ -374,8 +379,11 @@ function Streams({
 
       {error ? (
         <p className="text-sm text-danger">Não deu pra buscar os streams.</p>
-      ) : !streams ? (
-        <Spinner label="Procurando streams nos seus addons..." />
+      ) : !streams || (playable.length === 0 && !streamsDone) ? (
+        <>
+          <Spinner label="Procurando streams nos seus addons..." />
+          <Report report={streamReport} />
+        </>
       ) : playable.length === 0 ? (
         <div className="rounded-xl bg-card-3 p-4 text-sm text-muted">
           <p className="mb-1 font-semibold text-accent">Nenhum stream HTTP direto.</p>
@@ -413,6 +421,7 @@ function Streams({
               </button>
             );
           })}
+          {!streamsDone && <Spinner label="Ainda procurando em outros addons..." />}
           {torrents.length > 0 && (
             <p className="mt-1 text-[11px] text-muted">
               + {torrents.length} torrent(s) P2P escondidos (só tocam no Stremio local).
@@ -468,6 +477,8 @@ function Report({ report }: { report: AddonReport[] }) {
             ? `erro (${r.error})`
             : r.status === "skip"
               ? "não oferece isso"
+              : r.status === "pending"
+                ? "aguardando..."
               : `${r.count} resultado(s)`}
         </li>
       ))}

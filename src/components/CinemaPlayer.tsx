@@ -53,6 +53,7 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
   const [blocked, setBlocked] = useState(false);
   const [buffering, setBuffering] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [cur, setCur] = useState(0);
   const [dur, setDur] = useState(0);
   const [seek, setSeek] = useState<number | null>(null);
@@ -118,6 +119,13 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
       v.load();
     };
   }, [streamUrl, isHls, badUrl]);
+
+  // Link que não carrega nem dá erro: avisa em vez de girar pra sempre.
+  useEffect(() => {
+    if (ready) return;
+    const id = setTimeout(() => setSlow(true), 20_000);
+    return () => clearTimeout(id);
+  }, [ready, streamUrl]);
 
   // Aplica o estado compartilhado no <video>.
   const sync = useCallback(() => {
@@ -253,7 +261,9 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
       {(buffering || failed || badUrl) && !blocked && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <p className="rounded-full bg-black/70 px-4 py-2 text-sm text-white">
-            {failed || badUrl ? "Não deu pra tocar esse link. Troque o stream." : "Carregando..."}
+            {failed || badUrl || (slow && !ready)
+              ? "Esse link não carregou. Pode não tocar no navegador: troque o stream."
+              : "Carregando..."}
           </p>
         </div>
       )}
