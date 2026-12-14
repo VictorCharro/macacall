@@ -3,18 +3,23 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocalParticipant, useParticipants } from "@livekit/components-react";
 import { ParticipantEvent, Track } from "livekit-client";
-import { Clapperboard, X } from "lucide-react";
+import { Clapperboard, MonitorPlay, X } from "lucide-react";
+import { CinemaPanel } from "@/components/CinemaPanel";
+import { useCinema } from "@/components/CinemaProvider";
 import { isCinemaName, primaryScreenPub, startCinema, stopAllScreens } from "@/lib/screenShare";
 
 /**
- * Botão "Cine" na barra da call: começa uma sessão de cinema (transmite a
- * janela do Stremio em qualidade de filme pra call inteira, que assiste
- * direto). Só quem criou controla o filme, pelo próprio Stremio.
+ * Botão "Cine" na barra da call. Principal: Cinema integrado (escolhe
+ * filme/série pelos addons do Stremio e todo mundo assiste sincronizado,
+ * CinemaPlayer). Fallback: transmitir a janela do Stremio (torrent P2P
+ * local); aí só quem criou controla, pelo próprio Stremio.
  */
 export function CinemaButton() {
   const { localParticipant: lp } = useLocalParticipant();
   const participants = useParticipants();
+  const cinema = useCinema();
   const [open, setOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [, setV] = useState(0);
@@ -72,9 +77,12 @@ export function CinemaButton() {
     }
   }
 
+  const integrated = Boolean(cinema.state?.active);
   const title = mine
     ? "Cinema: você está passando o filme"
-    : host
+    : integrated
+      ? `Cinema: ${cinema.state?.title}`
+      : host
       ? `${host.name || "Alguém"} está passando um filme`
       : "Cinema: ver filme juntos";
 
@@ -90,7 +98,7 @@ export function CinemaButton() {
         title={title}
         aria-label={title}
         className={`flex h-12 w-12 items-center justify-center rounded-full font-bold shadow-lg transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 ${
-          mine
+          mine || integrated
             ? "bg-secondary text-secondary-foreground hover:brightness-110"
             : "bg-card-2 text-foreground hover:brightness-125"
         }`}
@@ -129,12 +137,27 @@ export function CinemaButton() {
             </>
           ) : (
             <>
-              <p className="mb-2 text-sm text-muted">
-                Abra o filme no Stremio e escolha a janela dele. Todo mundo da call assiste junto, em
-                1080p com o som do filme. Você controla pelo seu Stremio.
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setPanelOpen(true);
+                }}
+                className="mb-1 w-full rounded-full bg-secondary px-4 py-2 text-sm font-bold text-secondary-foreground transition hover:brightness-110"
+              >
+                {integrated ? "Trocar filme/série" : "Escolher filme ou série"}
+              </button>
+              <p className="mb-4 text-[11px] text-muted">
+                Todo mundo assiste junto, sincronizado, com legenda e áudio à sua escolha. Usa os addons
+                do Stremio (aba Addons).
               </p>
-              <p className="mb-3 text-[11px] text-muted">
-                No seletor, deixe marcado só o Stremio no som, pra ir só o áudio do filme.
+              <p className="mb-2 flex items-center gap-2 text-xs font-bold text-accent">
+                <MonitorPlay className="h-4 w-4 text-muted" />
+                Compartilhar janela do Stremio
+              </p>
+              <p className="mb-2 text-[11px] text-muted">
+                Pra torrents P2P locais: abra o filme no Stremio e escolha a janela dele. Você controla
+                pelo seu Stremio. No seletor, deixe marcado só o Stremio no som.
                 {sharingOther && " Sua transmissão atual vai parar."}
               </p>
               {error && (
@@ -144,14 +167,15 @@ export function CinemaButton() {
                 type="button"
                 disabled={busy}
                 onClick={() => void run(() => startCinema(lp))}
-                className="w-full rounded-full bg-secondary px-4 py-2 text-sm font-bold text-secondary-foreground transition hover:brightness-110 disabled:opacity-60"
+                className="w-full rounded-full bg-card-2 px-4 py-2 text-sm font-bold text-foreground transition hover:brightness-125 disabled:opacity-60"
               >
-                {busy ? "Aguarde..." : "Escolher o filme"}
+                {busy ? "Aguarde..." : "Escolher a janela"}
               </button>
             </>
           )}
         </div>
       )}
+      {panelOpen && <CinemaPanel onClose={() => setPanelOpen(false)} />}
     </div>
   );
 }

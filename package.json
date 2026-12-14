@@ -12,6 +12,7 @@
     "@livekit/components-react": "^2.9.24",
     "@livekit/components-styles": "^1.2.0",
     "@livekit/krisp-noise-filter": "^0.4.4",
+    "hls.js": "^1.7.5",
     "livekit-client": "^2.22.0",
     "livekit-server-sdk": "^2.17.0",
     "lucide-react": "^1.32.0",

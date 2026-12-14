@@ -56,6 +56,9 @@ import {
 } from "@/lib/screenShare";
 import { ShareMenu } from "@/components/SharePanel";
 import { CinemaButton } from "@/components/CinemaButton";
+import { CinemaPanel } from "@/components/CinemaPanel";
+import { CinemaPlayer } from "@/components/CinemaPlayer";
+import { useCinema } from "@/components/CinemaProvider";
 import { avatarUrl } from "@/lib/avatar";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
 import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
@@ -129,6 +132,8 @@ export function CallInterface({
     (p) => !videoParticipantKeys.has(`${p.identity}:${Track.Source.Camera}`),
   );
 
+  const cinema = useCinema();
+  const [cinemaPicker, setCinemaPicker] = useState(false);
   const [screensOnly, setScreensOnly] = useScreensOnly();
   const [stripHidden, setStripHidden] = useStoredFlag("macacall-hide-strip");
   const allStageItems: StageItem[] = [
@@ -234,7 +239,7 @@ export function CallInterface({
   // Grade que sempre cabe na área, sem rolar: testa cada número de colunas e
   // fica com o que deixa os tiles (16:9) maiores.
   const tileSize = bestTileSize(stageItems.length, stageSize.width, stageSize.height, 16);
-  const stageContent = spotlightItem ? (
+  const regularContent = spotlightItem ? (
     <div className="group/stage flex h-full flex-col gap-2">
       <Tile
         trackRef={spotlightItem.trackRef}
@@ -311,6 +316,31 @@ export function CallInterface({
         />
       ))}
     </div>
+  );
+
+  // Cinema integrado: o player toma o destaque e o resto vira faixa embaixo.
+  const stageContent = cinema.state?.active ? (
+    <div className="flex h-full flex-col gap-2">
+      <CinemaPlayer key={cinema.state.streamUrl} onOpenPicker={() => setCinemaPicker(true)} />
+      {stageItems.length > 0 && (
+        <div className="flex shrink-0 gap-3 overflow-x-auto py-1">
+          {stageItems.map((i) => (
+            <Tile
+              key={i.key}
+              trackRef={i.trackRef}
+              participant={i.trackRef ? undefined : i.participant}
+              size="thumb"
+              {...tileMenu}
+              onFocus={() => {}}
+              focusHint=""
+            />
+          ))}
+        </div>
+      )}
+      {cinemaPicker && <CinemaPanel onClose={() => setCinemaPicker(false)} />}
+    </div>
+  ) : (
+    regularContent
   );
 
   return (

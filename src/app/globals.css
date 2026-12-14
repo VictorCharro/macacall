@@ -127,3 +127,10 @@ button:disabled {
 .animate-modal-in {
   animation: modal-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+/* Legenda do cinema integrado (CinemaPlayer). */
+.cinema-video::cue {
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 1.15em;
+}

@@ -1,0 +1,451 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type Hls from "hls.js";
+import {
+  AudioLines,
+  Captions,
+  Clapperboard,
+  Film,
+  Maximize,
+  Pause,
+  Play,
+  Square,
+  Users,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { useRoomContext } from "@livekit/components-react";
+import { useCinema } from "@/components/CinemaProvider";
+import { MAX_LATENCY_S } from "@/hooks/useCinemaSync";
+import { fetchText, langLabel, toVtt } from "@/lib/stremio";
+
+type AudioOpt = { id: string; label: string };
+
+function setNativeAudio(v: HTMLVideoElement | null, id: string) {
+  const list = (v as unknown as { audioTracks?: { length: number; [i: number]: { enabled: boolean } } } | null)
+    ?.audioTracks;
+  if (list) for (let i = 0; i < list.length; i++) list[i].enabled = String(i) === id;
+}
+
+function fmt(t: number) {
+  if (!Number.isFinite(t) || t < 0) t = 0;
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = Math.floor(t % 60);
+  const mm = h ? String(m).padStart(2, "0") : String(m);
+  return `${h ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
+}
+
+/**
+ * Player do cinema integrado: cada pessoa toca o mesmo link no seu <video> e
+ * o estado compartilhado (useCinemaSync) manda play/pause/posição. Volume,
+ * legenda e áudio são só seus. Quem controla (host, ou todos se liberado)
+ * usa os botões; os outros só assistem.
+ */
+export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
+  const { state: s, isHost, canControl, update, stop, setPlayer } = useCinema();
+  const room = useRoomContext();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const [ready, setReady] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [buffering, setBuffering] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [cur, setCur] = useState(0);
+  const [dur, setDur] = useState(0);
+  const [seek, setSeek] = useState<number | null>(null);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [subUrl, setSubUrl] = useState<string | null>(null);
+  const [audios, setAudios] = useState<AudioOpt[]>([]);
+  const [audioId, setAudioId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<"sub" | "audio" | null>(null);
+
+  const streamUrl = s?.streamUrl ?? "";
+  // O pai usa key={streamUrl}: trocar o stream remonta o player (estado zerado).
+  const { isHls, badUrl } = useMemo(() => {
+    try {
+      return { isHls: /\.m3u8$/i.test(new URL(streamUrl).pathname), badUrl: false };
+    } catch {
+      return { isHls: false, badUrl: true };
+    }
+  }, [streamUrl]);
+
+  useEffect(() => {
+    setPlayer({ getTime: () => videoRef.current?.currentTime ?? 0 });
+    return () => setPlayer(null);
+  }, [setPlayer]);
+
+  // Carrega o vídeo (HLS pelo hls.js; o resto direto).
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !streamUrl) return;
+    let cancelled = false;
+    if (badUrl) return;
+    if (isHls && !v.canPlayType("application/vnd.apple.mpegurl")) {
+      void import("hls.js").then(({ default: HlsLib }) => {
+        if (cancelled) return;
+        if (!HlsLib.isSupported()) {
+          setFailed(true);
+          return;
+        }
+        const hls = new HlsLib({ enableWorker: true });
+        hlsRef.current = hls;
+        hls.on(HlsLib.Events.MANIFEST_PARSED, () => {
+          const list = hls.audioTracks.map((t, i) => ({
+            id: String(i),
+            label: t.name || t.lang || `Faixa ${i + 1}`,
+          }));
+          setAudios(list.length > 1 ? list : []);
+          setAudioId(String(hls.audioTrack));
+        });
+        hls.on(HlsLib.Events.ERROR, (_e, data) => {
+          if (data.fatal) setFailed(true);
+        });
+        hls.loadSource(streamUrl);
+        hls.attachMedia(v);
+      });
+    } else {
+      v.src = streamUrl;
+    }
+    return () => {
+      cancelled = true;
+      hlsRef.current?.destroy();
+      hlsRef.current = null;
+      v.removeAttribute("src");
+      v.load();
+    };
+  }, [streamUrl, isHls, badUrl]);
+
+  // Aplica o estado compartilhado no <video>.
+  const sync = useCallback(() => {
+    const v = videoRef.current;
+    if (!v || !s || !ready) return;
+    const latency = s.isPlaying ? Math.min(Math.max((Date.now() - s.updatedAt) / 1000, 0), MAX_LATENCY_S) : 0;
+    const target = s.currentTime + latency;
+    const drift = target - v.currentTime;
+    if (Math.abs(drift) > (s.isPlaying ? 1.2 : 0.3)) {
+      v.currentTime = target;
+      v.playbackRate = 1;
+    } else {
+      // Deriva pequena: acelera/desacelera um tiquinho em vez de pular.
+      v.playbackRate = s.isPlaying && Math.abs(drift) > 0.25 ? (drift > 0 ? 1.05 : 0.95) : 1;
+    }
+    if (s.isPlaying && v.paused) {
+      v.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
+    } else if (!s.isPlaying && !v.paused) {
+      v.pause();
+    }
+  }, [s, ready]);
+
+  useEffect(() => {
+    sync();
+  }, [sync]);
+
+  // Legenda local (só sua): baixa, converte pra VTT e liga no <video>.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !subUrl) return;
+    let cancelled = false;
+    let blobUrl = "";
+    let track: HTMLTrackElement | null = null;
+    fetchText(subUrl)
+      .then((txt) => {
+        if (cancelled) return;
+        blobUrl = URL.createObjectURL(new Blob([toVtt(txt)], { type: "text/vtt" }));
+        track = document.createElement("track");
+        track.kind = "subtitles";
+        track.src = blobUrl;
+        track.default = true;
+        v.appendChild(track);
+        track.track.mode = "showing";
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      track?.remove();
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+  }, [subUrl]);
+
+  function pickAudio(id: string) {
+    setAudioId(id);
+    setMenu(null);
+    if (hlsRef.current) {
+      hlsRef.current.audioTrack = Number(id);
+      return;
+    }
+    setNativeAudio(videoRef.current, id);
+  }
+
+  function onMeta() {
+    const v = videoRef.current;
+    if (!v) return;
+    setDur(v.duration);
+    setReady(true);
+    setBuffering(false);
+    // Áudio nativo com várias faixas (Safari/Chromium com a flag).
+    const list = (v as unknown as { audioTracks?: { length: number; [i: number]: { label?: string; language?: string } } })
+      .audioTracks;
+    if (!hlsRef.current && list && list.length > 1) {
+      setAudios(
+        Array.from({ length: list.length }, (_, i) => ({
+          id: String(i),
+          label: list[i].label || list[i].language || `Faixa ${i + 1}`,
+        })),
+      );
+      setAudioId("0");
+    }
+  }
+
+  if (!s?.active) return null;
+  const host = room.getParticipantByIdentity(s.hostIdentity);
+  const hostName = isHost ? "você" : (host?.name || "o host");
+  const episode = s.mediaType === "series" && s.season !== undefined && s.episode !== undefined
+    ? ` · T${s.season} E${s.episode}`
+    : "";
+  const shown = seek ?? cur;
+  const btn = "flex h-8 w-8 items-center justify-center rounded-full text-white/90 transition hover:bg-white/20 disabled:opacity-40 disabled:hover:bg-transparent";
+
+  return (
+    <div
+      ref={wrapRef}
+      className="group relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-black"
+      onPointerLeave={() => setMenu(null)}
+    >
+      <video
+        ref={videoRef}
+        className="cinema-video min-h-0 flex-1 bg-black object-contain"
+        playsInline
+        preload="auto"
+        onLoadedMetadata={onMeta}
+        onDurationChange={(e) => setDur(e.currentTarget.duration)}
+        onTimeUpdate={(e) => seek === null && setCur(e.currentTarget.currentTime)}
+        onWaiting={() => setBuffering(true)}
+        onPlaying={() => {
+          setBuffering(false);
+          setBlocked(false);
+        }}
+        onCanPlay={() => setBuffering(false)}
+        onError={() => setFailed(true)}
+        onEnded={() => isHost && update({ isPlaying: false })}
+        muted={muted}
+        onVolumeChange={(e) => {
+          setVolume(e.currentTarget.volume);
+          setMuted(e.currentTarget.muted);
+        }}
+      />
+
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3 text-sm text-white opacity-0 transition group-hover:opacity-100">
+        <Clapperboard className="h-4 w-4 text-secondary" />
+        <span className="truncate font-bold">
+          {s.title}
+          {episode}
+        </span>
+        <span className="ml-auto flex items-center gap-1 text-xs text-white/70">
+          <Users className="h-3.5 w-3.5" />
+          {s.allowEveryoneControl ? "Todos controlam" : `Só ${hostName} controla`}
+        </span>
+      </div>
+
+      {(buffering || failed || badUrl) && !blocked && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <p className="rounded-full bg-black/70 px-4 py-2 text-sm text-white">
+            {failed || badUrl ? "Não deu pra tocar esse link. Troque o stream." : "Carregando..."}
+          </p>
+        </div>
+      )}
+      {blocked && (
+        <button
+          type="button"
+          onClick={() => {
+            void videoRef.current?.play();
+            setBlocked(false);
+          }}
+          className="absolute inset-0 flex items-center justify-center bg-black/60 text-white"
+        >
+          <span className="flex items-center gap-2 rounded-full bg-primary px-5 py-3 font-bold">
+            <Play className="h-5 w-5" /> Clique pra assistir junto
+          </span>
+        </button>
+      )}
+
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pb-3 pt-8 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+        <input
+          type="range"
+          min={0}
+          max={dur || 0}
+          step={0.5}
+          value={Math.min(shown, dur || 0)}
+          disabled={!canControl || !ready}
+          title={canControl ? "Pular" : `Só ${hostName} controla`}
+          onChange={(e) => setSeek(Number(e.target.value))}
+          onPointerUp={() => {
+            if (seek !== null) update({ currentTime: seek });
+            setSeek(null);
+          }}
+          onKeyUp={() => {
+            if (seek !== null) update({ currentTime: seek });
+            setSeek(null);
+          }}
+          className="mb-1 h-1 w-full cursor-pointer accent-primary disabled:cursor-not-allowed"
+        />
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className={btn}
+            disabled={!canControl}
+            title={canControl ? (s.isPlaying ? "Pausar" : "Tocar") : `Só ${hostName} controla`}
+            onClick={() => update({ isPlaying: !s.isPlaying })}
+          >
+            {s.isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          </button>
+          <span className="px-2 text-xs tabular-nums text-white/80">
+            {fmt(shown)} / {fmt(dur)}
+          </span>
+          <button
+            type="button"
+            className={btn}
+            title={muted ? "Ativar som" : "Silenciar (só pra você)"}
+            onClick={() => {
+              if (videoRef.current) videoRef.current.muted = !muted;
+            }}
+          >
+            {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={muted ? 0 : volume}
+            title="Volume (só pra você)"
+            onChange={(e) => {
+              const v = videoRef.current;
+              if (!v) return;
+              v.volume = Number(e.target.value);
+              v.muted = false;
+            }}
+            className="h-1 w-20 cursor-pointer accent-primary"
+          />
+          <span className="flex-1" />
+
+          <div className="relative">
+            <button
+              type="button"
+              className={btn}
+              title="Legenda (só pra você)"
+              onClick={() => setMenu(menu === "sub" ? null : "sub")}
+            >
+              <Captions className={`h-4 w-4 ${subUrl ? "text-secondary" : ""}`} />
+            </button>
+            {menu === "sub" && (
+              <Menu>
+                <MenuItem active={!subUrl} onClick={() => (setSubUrl(null), setMenu(null))}>
+                  Desligada
+                </MenuItem>
+                {s.subtitles.map((t, i) => (
+                  <MenuItem
+                    key={t.url}
+                    active={subUrl === t.url}
+                    onClick={() => (setSubUrl(t.url), setMenu(null))}
+                  >
+                    {langLabel(t.lang)} {i + 1}
+                  </MenuItem>
+                ))}
+                {s.subtitles.length === 0 && (
+                  <p className="px-3 py-2 text-xs text-white/60">Nenhuma legenda nesse filme.</p>
+                )}
+              </Menu>
+            )}
+          </div>
+          {audios.length > 1 && (
+            <div className="relative">
+              <button
+                type="button"
+                className={btn}
+                title="Áudio (só pra você)"
+                onClick={() => setMenu(menu === "audio" ? null : "audio")}
+              >
+                <AudioLines className="h-4 w-4" />
+              </button>
+              {menu === "audio" && (
+                <Menu>
+                  {audios.map((a) => (
+                    <MenuItem key={a.id} active={audioId === a.id} onClick={() => pickAudio(a.id)}>
+                      {a.label}
+                    </MenuItem>
+                  ))}
+                </Menu>
+              )}
+            </div>
+          )}
+
+          {canControl && (
+            <button type="button" className={btn} title="Trocar filme/episódio" onClick={onOpenPicker}>
+              <Film className="h-4 w-4" />
+            </button>
+          )}
+          {isHost && (
+            <button
+              type="button"
+              className={btn}
+              title={s.allowEveryoneControl ? "Só eu controlo" : "Liberar controle pra todos"}
+              onClick={() => update({ allowEveryoneControl: !s.allowEveryoneControl })}
+            >
+              <Users className={`h-4 w-4 ${s.allowEveryoneControl ? "text-secondary" : ""}`} />
+            </button>
+          )}
+          {canControl && (
+            <button type="button" className={btn} title="Encerrar cinema" onClick={stop}>
+              <Square className="h-4 w-4 text-danger" />
+            </button>
+          )}
+          <button
+            type="button"
+            className={btn}
+            title="Tela cheia"
+            onClick={() => {
+              if (document.fullscreenElement) void document.exitFullscreen();
+              else void wrapRef.current?.requestFullscreen();
+            }}
+          >
+            <Maximize className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Menu({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="absolute bottom-10 right-0 z-10 max-h-56 w-44 overflow-y-auto rounded-xl border border-white/10 bg-black/90 py-1 shadow-xl">
+      {children}
+    </div>
+  );
+}
+
+function MenuItem({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`block w-full truncate px-3 py-1.5 text-left text-xs transition hover:bg-white/10 ${
+        active ? "font-bold text-secondary" : "text-white/90"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}

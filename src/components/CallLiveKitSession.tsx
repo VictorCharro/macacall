@@ -25,6 +25,7 @@ import "@livekit/components-styles";
 import { playSound } from "@/lib/sounds";
 import { useLobby } from "@/components/LobbyProvider";
 import { OverlaySync } from "@/components/OverlaySync";
+import { CinemaProvider } from "@/components/CinemaProvider";
 import { SpeakingTracker } from "@/components/SpeakingTracker";
 import { usePingMs } from "@/components/PingIndicator";
 import { isWatching, onWatchingChange, screenWatchKey } from "@/lib/watching";
@@ -124,7 +125,7 @@ export default function CallLiveKitSession({
         setForceDeafened={setForceDeafened}
         joinCall={joinCall}
       />
-      {children}
+      <CinemaProvider>{children}</CinemaProvider>
     </LiveKitRoom>
   );
 }

@@ -134,6 +134,38 @@ do app** -- o resto é secundário.
   e o cinema vai pro destaque. Presença `sharing: "2"` = cinema (badge verde
   "Cinema" na lista). Só quem criou controla, pelo próprio Stremio; um
   cinema por vez (o botão some pros outros enquanto alguém passa filme).
+- **Cinema integrado / Watch Party** (principal; o de cima é o fallback
+  "Compartilhar janela do Stremio", pra torrent P2P local). O botão de claquete
+  (`CinemaButton`) abre o `CinemaPanel` (busca -> episódio -> stream/legendas;
+  aba Addons). Todo mundo toca o mesmo link no próprio `<video>`
+  (`CinemaPlayer`, dentro do `CallStage`, toma o destaque), sincronizado:
+  - **Addons** (`lib/stremio.ts`): lista de `manifest.json` no localStorage
+    (`macacall-stremio-addons`), padrão Cinemeta. Busca em
+    `catalog/{type}/{id}/search=`, episódios em `meta/series`, streams em
+    `stream/{type}/{id}` e legendas em `subtitles/{type}/{id}` de todos os
+    addons que declaram o recurso (`idPrefixes` só vale pra ids, **não** pra
+    catálogo -- bug já corrigido). Só stream `http(s)` toca (`.m3u8` via
+    `hls.js`); `infoHash` (torrent) aparece só como aviso; `proxyHeaders` é
+    descartado (o `<video>` não manda cabeçalho). `http://` puro é bloqueado
+    pelo navegador numa página https (UI marca).
+  - **CORS**: chamada direta primeiro; se falhar, o host vai pra
+    `/api/stremio-proxy?url=` (`app/api/stremio-proxy/route.ts`): só GET,
+    JSON/texto até 5 MB, bloqueia IP privado/localhost (SSRF), rate limit,
+    não guarda nada. Vídeo **nunca** passa por ele (stream e hls.js vão
+    direto, então o host do vídeo precisa mandar CORS pro `.m3u8`).
+  - **Sync** (`hooks/useCinemaSync.ts`, `CinemaProvider` dentro da
+    `<LiveKitRoom>`): data packets reliable, tópico `mc-cinema`, mensagens
+    `state` (estado completo) e `hello`. Host manda heartbeat a cada 4 s
+    tocando; quem entra manda `hello` e o host responde; host saiu -> menor
+    identity assume. Quem pode mandar: host sempre; os outros só se
+    `allowEveryoneControl` (padrão ligado; só o host muda). Tudo que chega é
+    validado (`sanitizeCinemaState`, só URL http/https). Sem Room Metadata
+    (cliente não pode escrever nele sem API de servidor). Receptor corrige
+    deriva: >1,2 s pula, 0,25-1,2 s ajusta `playbackRate` ±5%; a latência
+    (`updatedAt`) é limitada a 3 s porque o relógio de cada PC pode estar
+    torto. Volume, legenda (SRT->VTT local) e faixa de áudio (hls.js /
+    `audioTracks`) são só de quem assiste.
+
 - **Painel de transmissão** (`SharePanel.tsx`, no canto inferior esquerdo,
   em volta do "Voz conectada"): telas ao vivo com nome/ícone da janela (o
   desktop manda `share-source-picked` ao escolher no seletor), botões
