@@ -359,7 +359,12 @@ function Streams({
     };
   }, [item.type, id]);
 
-  const playable = streams?.filter(isPlayable) ?? [];
+  const [showRisky, setShowRisky] = useState(false);
+  const allPlayable = streams?.filter(isPlayable) ?? [];
+  // Links que o próprio addon marca como "não web ready" (MKV/HEVC) quase nunca tocam: ficam atrás de um toggle.
+  const good = allPlayable.filter((s) => s.webReady);
+  const risky = allPlayable.filter((s) => !s.webReady);
+  const playable = showRisky || good.length === 0 ? allPlayable : good;
   const torrents = streams?.filter((s) => !isPlayable(s)) ?? [];
   const httpsPage = typeof window !== "undefined" && window.location.protocol === "https:";
   const chosenSubs = (subs ?? []).filter((s) => chosen?.has(s.url));
@@ -389,7 +394,7 @@ function Streams({
           <Spinner label="Procurando streams nos seus addons..." />
           <Report report={streamReport} streams={streams ?? []} />
         </>
-      ) : playable.length === 0 ? (
+      ) : allPlayable.length === 0 ? (
         <div className="rounded-xl bg-card-3 p-4 text-sm text-muted">
           <p className="mb-1 font-semibold text-accent">Nenhum stream HTTP direto.</p>
           {torrents.length > 0
@@ -426,6 +431,17 @@ function Streams({
               </button>
             );
           })}
+          {risky.length > 0 && good.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowRisky((v) => !v)}
+              className="mt-1 text-left text-[11px] font-semibold text-muted hover:text-accent"
+            >
+              {showRisky
+                ? "Esconder links que provavelmente não tocam"
+                : `Mostrar mais ${risky.length} link(s) que provavelmente não tocam no navegador (MKV/HEVC)`}
+            </button>
+          )}
           {!streamsDone && <Spinner label="Ainda procurando em outros addons..." />}
           {torrents.length > 0 && (
             <p className="mt-1 text-[11px] text-muted">

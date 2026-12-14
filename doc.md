@@ -140,7 +140,7 @@ do app** -- o resto é secundário.
   aba Addons). Todo mundo toca o mesmo link no próprio `<video>`
   (`CinemaPlayer`, dentro do `CallStage`, toma o destaque), sincronizado:
   - **Addons** (`lib/stremio.ts`): lista de `manifest.json` no localStorage
-    (`macacall-stremio-addons-v3`), com `DEFAULT_ADDONS` (Cinemeta, OpenSubtitles v3 Pro, FenixFlix, FrostStream; o OpenSubtitles legado `strem.io/stremio/v1` devolve HTML, não usar) já instalados; mudar a lista padrão exige subir o sufixo da chave. Busca em
+    (`macacall-stremio-addons-v4`), com `DEFAULT_ADDONS` (Cinemeta, OpenSubtitles v3 Pro, FenixFlix; FrostStream está "desativado" pelo dono e o OpenSubtitles legado `strem.io/stremio/v1` devolve HTML, ambos fora) já instalados; mudar a lista padrão exige subir o sufixo da chave. Busca em
     `catalog/{type}/{id}/search=`, episódios em `meta/series`, streams em
     `stream/{type}/{id}` e legendas em `subtitles/{type}/{id}` de todos os
     addons que declaram o recurso (`idPrefixes` só vale pra ids, **não** pra
@@ -499,3 +499,15 @@ tray, ícone, auto-update). Detalhes completos em `desktop/README.md`
    dentro de um `body` de altura indefinida, o navegador ignora o
    `height:100vh` e calcula pelo conteúdo, fazendo a página inteira rolar em
    vez do painel certo.
+
+### Cinema: o que se aprendeu testando com addons reais (dez/2026)
+
+- **Poucos links tocam no navegador.** FenixFlix devolve ~16 links HTTP por filme, mas quase todos vêm com
+  `notWebReady` (4K/1080p, HEVC/MKV) e vários redirecionam pra páginas mortas (ex.: `od.lk` "conta suspensa"),
+  então o `<video>` fica carregando. Só o "HD 720p" (MP4 H.264) costuma tocar -- num MP4 de GB com `moov` no
+  fim, que demora pra começar. A UI põe os `notWebReady` atrás de um toggle e o player mostra o código de erro
+  do `<video>` (`MediaError`) pra diagnosticar.
+- **Torrentio sem Debrid** devolve só `infoHash` (centenas), nada tocável.
+- **Teste E2E local** (sem LiveKit Cloud): `livekit-server --dev` (extraído da imagem Docker via API do registry,
+  sem daemon), `next start` com `LIVEKIT_URL=ws://127.0.0.1:7880 LIVEKIT_API_KEY=devkey
+  LIVEKIT_API_SECRET=secret`, dois contextos Playwright entrando no canal "Call". Sync de play/pause/posição OK.

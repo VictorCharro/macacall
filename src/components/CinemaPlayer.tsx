@@ -28,6 +28,13 @@ function setNativeAudio(v: HTMLVideoElement | null, id: string) {
   if (list) for (let i = 0; i < list.length; i++) list[i].enabled = String(i) === id;
 }
 
+const ERR_TEXT: Record<number, string> = {
+  1: "carregamento cancelado",
+  2: "erro de rede (link fora do ar ou bloqueado)",
+  3: "codec/vídeo corrompido que o navegador não decodifica",
+  4: "formato ou link não suportado (ex.: MKV/HEVC, ou o link virou uma página de erro)",
+};
+
 function fmt(t: number) {
   if (!Number.isFinite(t) || t < 0) t = 0;
   const h = Math.floor(t / 3600);
@@ -54,6 +61,7 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
   const [buffering, setBuffering] = useState(true);
   const [failed, setFailed] = useState(false);
   const [slow, setSlow] = useState(false);
+  const [errCode, setErrCode] = useState<number | null>(null);
   const [cur, setCur] = useState(0);
   const [dur, setDur] = useState(0);
   const [seek, setSeek] = useState<number | null>(null);
@@ -123,7 +131,7 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
   // Link que não carrega nem dá erro: avisa em vez de girar pra sempre.
   useEffect(() => {
     if (ready) return;
-    const id = setTimeout(() => setSlow(true), 20_000);
+    const id = setTimeout(() => setSlow(true), 15_000);
     return () => clearTimeout(id);
   }, [ready, streamUrl]);
 
@@ -237,7 +245,10 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
           setBlocked(false);
         }}
         onCanPlay={() => setBuffering(false)}
-        onError={() => setFailed(true)}
+        onError={(e) => {
+          setErrCode(e.currentTarget.error?.code ?? null);
+          setFailed(true);
+        }}
         onEnded={() => isHost && update({ isPlaying: false })}
         muted={muted}
         onVolumeChange={(e) => {
@@ -261,9 +272,11 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
       {(buffering || failed || badUrl) && !blocked && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <p className="rounded-full bg-black/70 px-4 py-2 text-sm text-white">
-            {failed || badUrl || (slow && !ready)
-              ? "Esse link não carregou. Pode não tocar no navegador: troque o stream."
-              : "Carregando..."}
+            {failed || badUrl
+              ? `Esse link não tocou: ${ERR_TEXT[errCode ?? 0] ?? "erro desconhecido"}. Troque o stream.`
+              : slow && !ready
+                ? "Esse link não carregou (demorando demais). Pode estar fora do ar ou não tocar no navegador: troque o stream."
+                : "Carregando..."}
           </p>
         </div>
       )}

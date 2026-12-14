@@ -80,7 +80,6 @@ export const DEFAULT_ADDONS: AddonRef[] = [
     name: "FenixFlix",
     url: "https://fenixflix.fenixhub.online/qualities=4k,1080p,720p,sd%7Caudio=dublado,legendado%7Ccatalogs=populares_movie,populares_series,recentes_movie,recentes_series/manifest.json",
   },
-  { name: "FrostStream", url: "https://froststream.cloutteam.com/manifest.json" },
   {
     name: "OpenSubtitles v3 Pro",
     url: "https://opensubtitlesv3-pro.dexter21767.com/eyJsYW5ncyI6WyJwb3J0dWd1ZXNlLWJyIl0sInNvdXJjZSI6ImFsbCIsImFpVHJhbnNsYXRlZCI6dHJ1ZSwiYXV0b0FkanVzdG1lbnQiOnRydWV9/manifest.json",
@@ -88,7 +87,7 @@ export const DEFAULT_ADDONS: AddonRef[] = [
 ];
 
 // v2: troca da lista padrão (quem tinha só o Cinemeta salvo recebe os novos).
-const KEY = "macacall-stremio-addons-v3";
+const KEY = "macacall-stremio-addons-v4";
 const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;
 let cachedList: AddonRef[] = DEFAULT_ADDONS;
