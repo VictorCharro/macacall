@@ -51,13 +51,20 @@ export type CinemaSync = {
   update: (patch: Partial<Pick<CinemaState, "isPlaying" | "currentTime" | "allowEveryoneControl">>) => void;
   stop: () => void;
   setPlayer: (p: CinemaPlayerHandle | null) => void;
+  /** Quem não conseguiu tocar o stream atual. */
+  failures: CinemaFailure[];
+  /** Avisa a call que o seu player falhou (code) ou voltou a funcionar (null). */
+  reportPlayback: (code: number | null) => void;
 };
 
 const TOPIC = "mc-cinema";
 const HEARTBEAT_MS = 4000;
 export const MAX_LATENCY_S = 3;
 
-type Msg = { t: "state"; s: unknown } | { t: "hello" };
+type Msg = { t: "state"; s: unknown } | { t: "hello" } | { t: "err"; code: number; url: string } | { t: "ok"; url: string };
+
+/** Alguém que não conseguiu tocar o stream atual (aviso pro host trocar). */
+export type CinemaFailure = { identity: string; name: string; code: number };
 
 const isHttp = (v: unknown): v is string =>
   typeof v === "string" && v.length <= 2000 && /^https?:\/\//i.test(v);
@@ -117,7 +124,11 @@ export function useCinemaSync(): CinemaSync {
   const stateRef = useRef<CinemaState | null>(null);
   const playerRef = useRef<CinemaPlayerHandle | null>(null);
 
+  const [failures, setFailures] = useState<CinemaFailure[]>([]);
+
   const commit = useCallback((next: CinemaState | null) => {
+    // Stream novo (ou cinema encerrado): os avisos de falha do anterior não valem mais.
+    if (!next || next.streamUrl !== stateRef.current?.streamUrl) setFailures([]);
     stateRef.current = next;
     setState(next);
   }, []);
@@ -191,6 +202,15 @@ export function useCinemaSync(): CinemaSync {
     playerRef.current = p;
   }, []);
 
+  const reportPlayback = useCallback(
+    (code: number | null) => {
+      const url = stateRef.current?.streamUrl;
+      if (!url) return;
+      send(code === null ? { t: "ok", url } : { t: "err", code, url });
+    },
+    [send],
+  );
+
   // Receber.
   useEffect(() => {
     function hostPresent(cur: CinemaState) {
@@ -205,6 +225,17 @@ export function useCinemaSync(): CinemaSync {
         return;
       }
       const cur = stateRef.current;
+      if (msg.t === "err" || msg.t === "ok") {
+        if (!cur?.active || msg.url !== cur.streamUrl) return;
+        const id = participant.identity;
+        setFailures((list) => {
+          const rest = list.filter((f) => f.identity !== id);
+          return msg.t === "err"
+            ? [...rest, { identity: id, name: participant.name || "Alguém", code: Number(msg.code) || 0 }]
+            : rest;
+        });
+        return;
+      }
       if (msg.t === "hello") {
         if (cur?.active && cur.hostIdentity === room.localParticipant.identity) {
           send({ t: "state", s: { ...cur, currentTime: playerTime(cur.currentTime), updatedAt: Date.now() } });
@@ -301,5 +332,5 @@ export function useCinemaSync(): CinemaSync {
   const isHost = Boolean(state?.active && state.hostIdentity === myId);
   const canControl = Boolean(state?.active && (isHost || state.allowEveryoneControl));
 
-  return { state, isHost, canControl, start, update, stop, setPlayer };
+  return { state, isHost, canControl, start, update, stop, setPlayer, failures, reportPlayback };
 }

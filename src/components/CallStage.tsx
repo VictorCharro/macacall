@@ -137,6 +137,7 @@ export function CallInterface({
 
   const cinema = useCinema();
   const [cinemaPicker, setCinemaPicker] = useState(false);
+  const [cinemaRetry, setCinemaRetry] = useState(0);
   const [youtubePicker, setYoutubePicker] = useState(false);
   const [screensOnly, setScreensOnly] = useScreensOnly();
   const [stripHidden, setStripHidden] = useStoredFlag("macacall-hide-strip");
@@ -328,7 +329,11 @@ export function CallInterface({
       {youtubeIdFromStream(cinema.state.streamUrl) ? (
         <YouTubeCinemaPlayer key={cinema.state.streamUrl} onOpenPicker={() => setYoutubePicker(true)} />
       ) : (
-        <CinemaPlayer key={cinema.state.streamUrl} onOpenPicker={() => setCinemaPicker(true)} />
+        <CinemaPlayer
+        key={`${cinema.state.streamUrl}|${cinemaRetry}`}
+        onOpenPicker={() => setCinemaPicker(true)}
+        onRetry={() => setCinemaRetry((n) => n + 1)}
+      />
       )}
       {stageItems.length > 0 && (
         <div className="flex shrink-0 gap-3 overflow-x-auto py-1">

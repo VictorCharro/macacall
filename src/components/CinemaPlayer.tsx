@@ -35,6 +35,10 @@ const ERR_TEXT: Record<number, string> = {
   4: "formato ou link não suportado (ex.: MKV/HEVC, ou o link virou uma página de erro)",
 };
 
+function failText(code: number) {
+  return code === -1 ? "não carregou a tempo" : (ERR_TEXT[code] ?? "erro desconhecido");
+}
+
 function fmt(t: number) {
   if (!Number.isFinite(t) || t < 0) t = 0;
   const h = Math.floor(t / 3600);
@@ -50,12 +54,13 @@ function fmt(t: number) {
  * legenda e áudio são só seus. Quem controla (host, ou todos se liberado)
  * usa os botões; os outros só assistem.
  */
-export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
-  const { state: s, isHost, canControl, update, stop, setPlayer } = useCinema();
+export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => void; onRetry: () => void }) {
+  const { state: s, isHost, canControl, update, stop, setPlayer, failures, reportPlayback } = useCinema();
   const room = useRoomContext();
   const wrapRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const reportedRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [buffering, setBuffering] = useState(true);
@@ -111,7 +116,11 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
           setAudioId(String(hls.audioTrack));
         });
         hls.on(HlsLib.Events.ERROR, (_e, data) => {
-          if (data.fatal) setFailed(true);
+          if (data.fatal) {
+            setFailed(true);
+            reportedRef.current = true;
+            reportPlayback(2);
+          }
         });
         hls.loadSource(streamUrl);
         hls.attachMedia(v);
@@ -131,9 +140,13 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
   // Link que não carrega nem dá erro: avisa em vez de girar pra sempre.
   useEffect(() => {
     if (ready) return;
-    const id = setTimeout(() => setSlow(true), 15_000);
+    const id = setTimeout(() => {
+      setSlow(true);
+      reportedRef.current = true;
+      reportPlayback(-1);
+    }, 15_000);
     return () => clearTimeout(id);
-  }, [ready, streamUrl]);
+  }, [ready, streamUrl, reportPlayback]);
 
   // Aplica o estado compartilhado no <video>.
   const sync = useCallback(() => {
@@ -201,6 +214,10 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
     if (!v) return;
     setDur(v.duration);
     setReady(true);
+    if (reportedRef.current) {
+      reportedRef.current = false;
+      reportPlayback(null);
+    }
     setBuffering(false);
     // Áudio nativo com várias faixas (Safari/Chromium com a flag).
     const list = (v as unknown as { audioTracks?: { length: number; [i: number]: { label?: string; language?: string } } })
@@ -246,8 +263,11 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
         }}
         onCanPlay={() => setBuffering(false)}
         onError={(e) => {
-          setErrCode(e.currentTarget.error?.code ?? null);
+          const code = e.currentTarget.error?.code ?? 0;
+          setErrCode(code);
           setFailed(true);
+          reportedRef.current = true;
+          reportPlayback(code);
         }}
         onEnded={() => isHost && update({ isPlaying: false })}
         muted={muted}
@@ -269,6 +289,18 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
         </span>
       </div>
 
+      {canControl && failures.length > 0 && (
+        <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 bg-danger/90 px-4 py-2 text-xs text-white">
+          <span className="min-w-0 flex-1">
+            {failures.map((f) => f.name).join(", ")}{" "}
+            {failures.length > 1 ? "não conseguiram" : "não conseguiu"} tocar esse link
+            {failures.length === 1 ? ` (${failText(failures[0].code)})` : ""}.
+          </span>
+          <button type="button" onClick={onOpenPicker} className="shrink-0 rounded-full bg-white/20 px-3 py-1 font-bold hover:bg-white/30">
+            Trocar stream
+          </button>
+        </div>
+      )}
       {(buffering || failed || badUrl) && !blocked && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <p className="rounded-full bg-black/70 px-4 py-2 text-sm text-white">
@@ -278,6 +310,15 @@ export function CinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
                 ? "Esse link não carregou (demorando demais). Pode estar fora do ar ou não tocar no navegador: troque o stream."
                 : "Carregando..."}
           </p>
+          {(failed || slow) && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="pointer-events-auto ml-2 rounded-full bg-primary px-4 py-2 text-sm font-bold text-white"
+            >
+              Tentar de novo
+            </button>
+          )}
         </div>
       )}
       {blocked && (

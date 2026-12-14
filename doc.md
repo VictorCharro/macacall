@@ -511,3 +511,8 @@ tray, ícone, auto-update). Detalhes completos em `desktop/README.md`
 - **Teste E2E local** (sem LiveKit Cloud): `livekit-server --dev` (extraído da imagem Docker via API do registry,
   sem daemon), `next start` com `LIVEKIT_URL=ws://127.0.0.1:7880 LIVEKIT_API_KEY=devkey
   LIVEKIT_API_SECRET=secret`, dois contextos Playwright entrando no canal "Call". Sync de play/pause/posição OK.
+- **Falha por pessoa**: o mesmo link pode tocar pra um e dar erro pra outro (rede/IP, redirecionamento que
+  expira, codec do navegador). Quem falha manda `{t:"err", code, url}` (`-1` = não carregou em 15 s) e, ao
+  voltar a tocar, `{t:"ok"}`; `useCinemaSync` guarda em `failures` (zera ao trocar de stream) e quem controla vê
+  uma faixa vermelha "Fulano não conseguiu tocar esse link (motivo)" com botão "Trocar stream". Quem falhou vê o
+  motivo e "Tentar de novo" (remonta o player via `key`).
