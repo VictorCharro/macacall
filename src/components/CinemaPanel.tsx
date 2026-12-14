@@ -16,6 +16,7 @@ import {
   resetAddons,
   searchCatalog,
   useAddons,
+  type AddonReport,
   type StremioEpisode,
   type StremioItem,
   type StremioType,
@@ -319,15 +320,21 @@ function Streams({
   const [subs, setSubs] = useState<SubtitleOption[] | null>(null);
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   const [error, setError] = useState(false);
+  const [streamReport, setStreamReport] = useState<AddonReport[]>([]);
+  const [subReport, setSubReport] = useState<AddonReport[]>([]);
 
   useEffect(() => {
     const ctl = new AbortController();
     getStreams(item.type, id, ctl.signal)
-      .then(setStreams)
+      .then((r) => {
+        setStreams(r.streams);
+        setStreamReport(r.report);
+      })
       .catch(() => !ctl.signal.aborted && setError(true));
     getSubtitles(item.type, id, ctl.signal)
-      .then((all) => {
-        const sorted = [...all].sort((a, b) => langRank(a.lang) - langRank(b.lang));
+      .then((r) => {
+        setSubReport(r.report);
+        const sorted = [...r.subtitles].sort((a, b) => langRank(a.lang) - langRank(b.lang));
         setSubs(sorted);
         // Padrão: até 2 por idioma, no máximo MAX_SUBS.
         const per = new Map<string, number>();
@@ -375,6 +382,7 @@ function Streams({
           {torrents.length > 0
             ? `Só achei ${torrents.length} torrent(s) P2P, que só o Stremio local toca. Use "Compartilhar janela do Stremio" no botão de cinema, ou instale um addon de Debrid na aba Addons.`
             : "Instale um addon de streams (ex.: Debrid) na aba Addons."}
+          <Report report={streamReport} />
         </div>
       ) : (
         <div className="flex flex-col gap-1.5">
@@ -418,7 +426,10 @@ function Streams({
         {!subs ? (
           <Spinner label="Procurando legendas..." />
         ) : subs.length === 0 ? (
-          <p className="text-xs text-muted">Nenhuma legenda achada (instale o OpenSubtitles na aba Addons).</p>
+          <div className="text-xs text-muted">
+            Nenhuma legenda achada.
+            <Report report={subReport} />
+          </div>
         ) : (
           <>
             <p className="mb-2 text-[11px] text-muted">
@@ -442,6 +453,25 @@ function Streams({
         )}
       </div>
     </>
+  );
+}
+
+/** Mostra o que cada addon respondeu, pra saber por que veio vazio. */
+function Report({ report }: { report: AddonReport[] }) {
+  if (report.length === 0) return null;
+  return (
+    <ul className="mt-2 space-y-0.5 text-[11px]">
+      {report.map((r, i) => (
+        <li key={i} className={r.status === "error" ? "text-danger" : "text-muted"}>
+          {r.addon}:{" "}
+          {r.status === "error"
+            ? `erro (${r.error})`
+            : r.status === "skip"
+              ? "não oferece isso"
+              : `${r.count} resultado(s)`}
+        </li>
+      ))}
+    </ul>
   );
 }
 

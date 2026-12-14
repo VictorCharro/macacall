@@ -11,7 +11,7 @@ import { isRateLimited } from "@/lib/rateLimit";
 export const runtime = "nodejs";
 
 const MAX_BYTES = 5 * 1024 * 1024;
-const TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 25_000;
 const MAX_REDIRECTS = 3;
 
 function isPrivateIp(ip: string): boolean {

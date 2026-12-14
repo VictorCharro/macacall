@@ -243,23 +243,43 @@ function supports(m: AddonManifest, resource: string, type: string, id: string) 
   return false;
 }
 
-/** Roda a tarefa em todos os addons que suportam o recurso; ignora os que falham. */
+export type AddonReport = {
+  addon: string;
+  /** "ok" respondeu; "skip" não oferece esse recurso; "error" falhou. */
+  status: "ok" | "skip" | "error";
+  count: number;
+  error?: string;
+};
+
+function errText(e: unknown) {
+  if (e instanceof HttpError) return `HTTP ${e.status}`;
+  return e instanceof Error && e.message ? e.message : "falhou";
+}
+
+/** Roda a tarefa em todos os addons que suportam o recurso; ignora os que falham (e conta no relatório). */
 async function eachAddon<T>(
   resource: string,
   type: string,
   id: string,
   task: (addon: AddonRef, base: string, manifest: AddonManifest) => Promise<T[]>,
   signal?: AbortSignal,
-): Promise<T[]> {
+): Promise<{ items: T[]; report: AddonReport[] }> {
   const results = await Promise.allSettled(
     loadAddons().map(async (addon) => {
       const manifest = await getManifest(addon);
-      if (!supports(manifest, resource, type, id)) return [] as T[];
+      if (!supports(manifest, resource, type, id)) return null;
       return task(addon, baseUrl(addon), manifest);
     }),
   );
   signal?.throwIfAborted();
-  return results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  const addons = loadAddons();
+  const report = results.map((r, i): AddonReport => {
+    const addon = addons[i].name;
+    if (r.status === "rejected") return { addon, status: "error", count: 0, error: errText(r.reason) };
+    if (r.value === null) return { addon, status: "skip", count: 0 };
+    return { addon, status: "ok", count: r.value.length };
+  });
+  return { items: results.flatMap((r) => (r.status === "fulfilled" && r.value ? r.value : [])), report };
 }
 
 /* --------------------------------- catálogo -------------------------------- */
@@ -344,7 +364,7 @@ export async function getMeta(
   imdbId: string,
   signal?: AbortSignal,
 ): Promise<{ item: StremioItem | null; episodes: StremioEpisode[] }> {
-  const metas = await eachAddon(
+  const { items: metas } = await eachAddon(
     "meta",
     type,
     imdbId,
@@ -433,8 +453,8 @@ export async function getStreams(
   type: StremioType,
   id: string,
   signal?: AbortSignal,
-): Promise<StreamOption[]> {
-  const all = await eachAddon(
+): Promise<{ streams: StreamOption[]; report: AddonReport[] }> {
+  const { items: all, report } = await eachAddon(
     "stream",
     type,
     id,
@@ -449,10 +469,11 @@ export async function getStreams(
     },
     signal,
   );
-  return all
+  const streams = all
     .map((s, i) => ({ s, i }))
     .sort((a, b) => score(b.s) - score(a.s) || a.i - b.i)
     .map((x) => x.s);
+  return { streams, report };
 }
 
 export function isPlayable(s: StreamOption) {
@@ -465,8 +486,8 @@ export async function getSubtitles(
   type: StremioType,
   id: string,
   signal?: AbortSignal,
-): Promise<SubtitleOption[]> {
-  const all = await eachAddon(
+): Promise<{ subtitles: SubtitleOption[]; report: AddonReport[] }> {
+  const { items: all, report } = await eachAddon(
     "subtitles",
     type,
     id,
@@ -482,7 +503,7 @@ export async function getSubtitles(
     signal,
   );
   const seen = new Set<string>();
-  return all.filter((s) => (seen.has(s.url) ? false : (seen.add(s.url), true)));
+  return { subtitles: all.filter((s) => (seen.has(s.url) ? false : (seen.add(s.url), true))), report };
 }
 
 const LANG_2: Record<string, string> = {
