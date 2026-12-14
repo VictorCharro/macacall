@@ -25,6 +25,7 @@ import {
   X,
   FileText,
   Gamepad2,
+  Clapperboard,
 } from "lucide-react";
 import { CallProvider, useCall } from "@/components/CallProvider";
 import {
@@ -44,6 +45,7 @@ import { ChatAttachment } from "@/components/ChatAttachment";
 import { ActivitySync } from "@/components/ActivitySync";
 import { JoinNotifier } from "@/components/JoinNotifier";
 import { CallQuickButtons, ShareStatus } from "@/components/SharePanel";
+import { isCinemaName, primaryScreenPub } from "@/lib/screenShare";
 import { ATTACHMENT_MAX_BYTES, formatSize } from "@/lib/attachments";
 import { Modal } from "@/components/Modal";
 import { PingIndicator, SignalBars } from "@/components/PingIndicator";
@@ -261,11 +263,13 @@ function PresenceSync() {
 
 /** Só existe dentro da call (precisa do contexto do LiveKit). */
 function SharePresenceSync() {
-  const { isScreenShareEnabled } = useLocalParticipant();
+  const { isScreenShareEnabled, localParticipant } = useLocalParticipant();
   const { setPresence } = useLobby();
+  // "2" = cinema (filme), "1" = tela comum.
+  const cinema = isScreenShareEnabled && isCinemaName(primaryScreenPub(localParticipant)?.trackName);
   useEffect(() => {
-    setPresence({ sharing: isScreenShareEnabled ? "1" : "0" });
-  }, [isScreenShareEnabled, setPresence]);
+    setPresence({ sharing: cinema ? "2" : isScreenShareEnabled ? "1" : "0" });
+  }, [isScreenShareEnabled, cinema, setPresence]);
   return null;
 }
 
@@ -407,8 +411,12 @@ function VoiceMemberItem({ member: m }: { member: Member }) {
           </span>
         )}
         {m.sharing && (
-          <span className="rounded bg-danger px-1 text-[9px] font-black uppercase text-white">
-            Ao vivo
+          <span
+            className={`rounded px-1 text-[9px] font-black uppercase text-white ${
+              m.cinema ? "bg-secondary" : "bg-danger"
+            }`}
+          >
+            {m.cinema ? "Cinema" : "Ao vivo"}
           </span>
         )}
         {m.micMuted && <MicOff className="h-3 w-3" />}
@@ -698,7 +706,12 @@ function MemberRow({ member: m }: { member: Member }) {
         )}
         {m.voice && (
           <p className="flex items-center gap-1 truncate text-[11px] text-muted">
-            {m.sharing ? (
+            {m.cinema ? (
+              <>
+                <Clapperboard className="h-3 w-3 text-secondary" /> Cinema em{" "}
+                {voiceName(m.voice)}
+              </>
+            ) : m.sharing ? (
               <>
                 <Monitor className="h-3 w-3 text-danger" /> Ao vivo em{" "}
                 {voiceName(m.voice)}

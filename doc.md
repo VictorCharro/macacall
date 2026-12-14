@@ -126,6 +126,14 @@ do app** -- o resto é secundário.
   Assistir é por tela: chave `identity` (principal + áudio) ou
   `identity#2` (`screenWatchKey`). Cada tela custa um encode a mais no PC de
   quem transmite.
+- **Cinema** (`CinemaButton.tsx`, `startCinema` em `lib/screenShare.ts`):
+  botão de claquete na barra da call. Transmite a janela escolhida (o
+  Stremio) como tela principal com nome `cinema`: 1080p 30 fps, Movimento,
+  som ligado, teto de 8 Mbps (tela comum 1080p30 é 5). Quem está na call
+  assiste direto (ScreenWatchManager assina tela e som do cinema sem clicar),
+  e o cinema vai pro destaque. Presença `sharing: "2"` = cinema (badge verde
+  "Cinema" na lista). Só quem criou controla, pelo próprio Stremio; um
+  cinema por vez (o botão some pros outros enquanto alguém passa filme).
 - **Painel de transmissão** (`SharePanel.tsx`, no canto inferior esquerdo,
   em volta do "Voz conectada"): telas ao vivo com nome/ícone da janela (o
   desktop manda `share-source-picked` ao escolher no seletor), botões

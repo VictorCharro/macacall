@@ -315,8 +315,14 @@ export async function startScreenShare(lp: LocalParticipant, settings: ShareSett
   }
 }
 
-async function startPrimary(lp: LocalParticipant, settings: ShareSettings) {
-  const { capture, publish } = buildScreenShareOptions(settings);
+async function startPrimary(
+  lp: LocalParticipant,
+  settings: ShareSettings,
+  override?: (publish: TrackPublishOptions) => TrackPublishOptions,
+) {
+  const built = buildScreenShareOptions(settings);
+  const capture = built.capture;
+  const publish = override ? override(built.publish) : built.publish;
 
   // App desktop no Windows: o áudio vem do helper nativo (só os apps marcados
   // no seletor, nunca o MacaCall), não do getDisplayMedia -- que pegaria o PC
@@ -372,10 +378,56 @@ export async function applyScreenShareLive(lp: LocalParticipant, settings: Share
         .catch(() => {});
       if (capture.contentHint) track.mediaStreamTrack.contentHint = capture.contentHint;
       await lp.unpublishTrack(track, false);
-      await lp.publishTrack(track, { ...publish, name, source: Track.Source.ScreenShare });
+      const opts = isCinemaName(name) ? cinemaPublish(publish) : publish;
+      await lp.publishTrack(track, { ...opts, name, source: Track.Source.ScreenShare });
     }
   } finally {
     republishing = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cinema: transmissão de filme (janela do Stremio) pra call inteira. É a tela
+// principal com nome CINEMA_NAME, sempre 1080p 30 fps em Movimento, som do
+// filme ligado e teto de bitrate maior que o de tela comum (filme tem
+// movimento o tempo todo). Quem está na call assiste na hora (sem clicar em
+// Assistir). Só quem criou controla o filme, no Stremio dele.
+// ---------------------------------------------------------------------------
+export const CINEMA_NAME = "cinema";
+const CINEMA_MAX_KBPS = 8000;
+
+export function isCinemaName(name: string | undefined) {
+  return name === CINEMA_NAME;
+}
+
+export const CINEMA_SETTINGS: ShareSettings = {
+  resolution: "1080p",
+  fps: 30,
+  profile: FIXED_PROFILE,
+  audio: true,
+};
+
+function cinemaPublish(publish: TrackPublishOptions): TrackPublishOptions {
+  return {
+    ...publish,
+    name: CINEMA_NAME,
+    screenShareEncoding: {
+      ...publish.screenShareEncoding,
+      maxBitrate: CINEMA_MAX_KBPS * 1000,
+      maxFramerate: 30,
+      priority: "high",
+    },
+  };
+}
+
+export async function startCinema(lp: LocalParticipant) {
+  // Já transmitindo: troca pela sessão de cinema.
+  if (primaryScreenPub(lp)) await stopAllScreens(lp);
+  lastPicked = null;
+  await startPrimary(lp, CINEMA_SETTINGS, cinemaPublish);
+  if (primaryScreenPub(lp)) {
+    setLabel(1, takePicked());
+    watchPrimaryEnd(lp);
   }
 }
 

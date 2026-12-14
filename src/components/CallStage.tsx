@@ -42,6 +42,7 @@ import {
   ChevronUp,
   Users,
   Check,
+  Clapperboard,
 } from "lucide-react";
 import { useCall } from "@/components/CallProvider";
 import { useLobby } from "@/components/LobbyProvider";
@@ -54,6 +55,7 @@ import {
   type ShareSettings,
 } from "@/lib/screenShare";
 import { ShareMenu } from "@/components/SharePanel";
+import { CinemaButton } from "@/components/CinemaButton";
 import { avatarUrl } from "@/lib/avatar";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
 import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
@@ -159,12 +161,15 @@ export function CallInterface({
   // someone else while it's running. The grid button forces the even grid.
   // Destaque automático só pra tela que você está vendo (a sua ou uma em
   // que clicou Assistir); tela não assistida fica como prévia na grade.
-  const screenShareItem = stageItems.find(
+  const screenShareItem =
+    stageItems.find((i) => i.trackRef?.publication?.trackName === "cinema") ??
+    stageItems.find(
     (i) =>
       i.trackRef?.source === Track.Source.ScreenShare &&
-      (i.participant.isLocal
-        ? isOwnWatched()
-        : isWatching(screenWatchKey(i.participant.identity, i.trackRef.publication?.trackName))),
+      (i.trackRef.publication?.trackName === "cinema" ||
+        (i.participant.isLocal
+          ? isOwnWatched()
+          : isWatching(screenWatchKey(i.participant.identity, i.trackRef.publication?.trackName)))),
   );
   const spotlightKey = forceGrid
     ? null
@@ -421,6 +426,8 @@ export function CallInterface({
           )}
         </div>
 
+        <CinemaButton />
+
         {onToggleChatHidden && (
           <CallButton
             onClick={onToggleChatHidden}
@@ -535,7 +542,9 @@ function Tile({
     ? screenWatchKey(participant.identity, trackRef?.publication?.trackName)
     : participant.identity;
   const watchedOther = useIsWatching(watchKey);
-  const watched = participant.isLocal ? isOwnWatched() : watchedOther;
+  const isCinema = isScreenShare && trackRef?.publication?.trackName === "cinema";
+  // Cinema: todo mundo assiste direto, sem prévia.
+  const watched = isCinema || (participant.isLocal ? isOwnWatched() : watchedOther);
   // Tela que você não está assistindo (de outra pessoa, ou a sua escondida):
   // só prévia com o botão de assistir.
   const preview = isScreenShare && !watched;
@@ -702,12 +711,19 @@ function Tile({
           hideChrome ? "opacity-0" : ""
         }`}
       >
-        {isScreenShare && <Monitor className="h-3.5 w-3.5 shrink-0 text-primary" />}
+        {isScreenShare &&
+          (isCinema ? (
+            <Clapperboard className="h-3.5 w-3.5 shrink-0 text-secondary" />
+          ) : (
+            <Monitor className="h-3.5 w-3.5 shrink-0 text-primary" />
+          ))}
         <span className="truncate">
           {isScreenShare
-            ? trackRef?.publication?.trackName === "screen-2"
-              ? `Tela 2 de ${name}`
-              : `Tela de ${name}`
+            ? isCinema
+              ? `Cinema de ${name}`
+              : trackRef?.publication?.trackName === "screen-2"
+                ? `Tela 2 de ${name}`
+                : `Tela de ${name}`
             : name}
         </span>
         {!isScreenShare &&

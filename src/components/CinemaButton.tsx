@@ -1,0 +1,157 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useLocalParticipant, useParticipants } from "@livekit/components-react";
+import { ParticipantEvent, Track } from "livekit-client";
+import { Clapperboard, X } from "lucide-react";
+import { isCinemaName, primaryScreenPub, startCinema, stopAllScreens } from "@/lib/screenShare";
+
+/**
+ * Botão "Cine" na barra da call: começa uma sessão de cinema (transmite a
+ * janela do Stremio em qualidade de filme pra call inteira, que assiste
+ * direto). Só quem criou controla o filme, pelo próprio Stremio.
+ */
+export function CinemaButton() {
+  const { localParticipant: lp } = useLocalParticipant();
+  const participants = useParticipants();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [, setV] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const bump = () => setV((v) => v + 1);
+    lp.on(ParticipantEvent.LocalTrackPublished, bump);
+    lp.on(ParticipantEvent.LocalTrackUnpublished, bump);
+    return () => {
+      lp.off(ParticipantEvent.LocalTrackPublished, bump);
+      lp.off(ParticipantEvent.LocalTrackUnpublished, bump);
+    };
+  }, [lp]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDown(e: PointerEvent) {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const mine = isCinemaName(primaryScreenPub(lp)?.trackName);
+  const sharingOther = Boolean(primaryScreenPub(lp)) && !mine;
+  const host = participants.find(
+    (p) =>
+      !p.isLocal &&
+      [...p.trackPublications.values()].some(
+        (pub) => pub.source === Track.Source.ScreenShare && isCinemaName(pub.trackName),
+      ),
+  );
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      setOpen(false);
+    } catch (e) {
+      const name = e instanceof Error ? e.name : "";
+      if (name !== "NotAllowedError" && name !== "AbortError") {
+        setError("Não deu pra começar o cinema. Tenta de novo.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const title = mine
+    ? "Cinema: você está passando o filme"
+    : host
+      ? `${host.name || "Alguém"} está passando um filme`
+      : "Cinema: ver filme juntos";
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setError(null);
+          setOpen((v) => !v);
+        }}
+        disabled={Boolean(host) || busy}
+        title={title}
+        aria-label={title}
+        className={`flex h-12 w-12 items-center justify-center rounded-full font-bold shadow-lg transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 ${
+          mine
+            ? "bg-secondary text-secondary-foreground hover:brightness-110"
+            : "bg-card-2 text-foreground hover:brightness-125"
+        }`}
+      >
+        <Clapperboard className="h-5 w-5" />
+      </button>
+      {open && (
+        <div className="absolute bottom-16 left-1/2 z-40 w-80 -translate-x-1/2 rounded-2xl border border-border bg-card p-4 text-left shadow-2xl">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="flex items-center gap-2 text-sm font-bold text-accent">
+              <Clapperboard className="h-4 w-4 text-secondary" />
+              Cinema
+            </p>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Fechar"
+              className="rounded-md p-1 text-muted transition hover:text-accent"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          {mine ? (
+            <>
+              <p className="mb-3 text-sm text-muted">
+                Você está passando o filme. Pausar, pular e legenda você controla no seu Stremio.
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run(() => stopAllScreens(lp))}
+                className="w-full rounded-full bg-danger px-4 py-2 text-sm font-bold text-white transition hover:brightness-95 disabled:opacity-60"
+              >
+                Encerrar cinema
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="mb-2 text-sm text-muted">
+                Abra o filme no Stremio e escolha a janela dele. Todo mundo da call assiste junto, em
+                1080p com o som do filme. Você controla pelo seu Stremio.
+              </p>
+              <p className="mb-3 text-[11px] text-muted">
+                No seletor, deixe marcado só o Stremio no som, pra ir só o áudio do filme.
+                {sharingOther && " Sua transmissão atual vai parar."}
+              </p>
+              {error && (
+                <p className="mb-3 rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">{error}</p>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run(() => startCinema(lp))}
+                className="w-full rounded-full bg-secondary px-4 py-2 text-sm font-bold text-secondary-foreground transition hover:brightness-110 disabled:opacity-60"
+              >
+                {busy ? "Aguarde..." : "Escolher o filme"}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

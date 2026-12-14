@@ -23,6 +23,7 @@ import {
   SHARE_RESOLUTION_LABELS,
   applyScreenShareLive,
   changeScreenSource,
+  isCinemaName,
   loadShareSettings,
   onScreenLabelsChange,
   primaryScreenPub,
@@ -95,9 +96,15 @@ export function ShareStatus() {
               <p className="truncate text-sm font-semibold text-accent" title={label.name}>
                 {label.name}
               </p>
-              <p className="text-[10px] font-black uppercase tracking-wide text-danger">
-                Ao vivo{slots.length > 1 ? ` · tela ${slot}` : ""}
-              </p>
+              {slot === 1 && isCinemaName(primaryScreenPub(lp)?.trackName) ? (
+                <p className="text-[10px] font-black uppercase tracking-wide text-secondary">
+                  Cinema · passando filme
+                </p>
+              ) : (
+                <p className="text-[10px] font-black uppercase tracking-wide text-danger">
+                  Ao vivo{slots.length > 1 ? ` · tela ${slot}` : ""}
+                </p>
+              )}
             </div>
             <button
               type="button"

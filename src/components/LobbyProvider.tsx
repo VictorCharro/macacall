@@ -76,6 +76,8 @@ export type Member = {
   isLocal: boolean;
   voice: string | null;
   sharing: boolean;
+  /** Transmitindo um filme (sessão de cinema). */
+  cinema: boolean;
   micMuted: boolean;
   deafened: boolean;
   /** Semente do macaco desta sessão da pessoa (ou o id, se não mandou). */
@@ -281,7 +283,8 @@ function toMember(p: Participant): Member {
     name: p.name || "Macaco",
     isLocal: p.isLocal,
     voice: a.voice ? a.voice : null,
-    sharing: a.sharing === "1",
+    sharing: a.sharing === "1" || a.sharing === "2",
+    cinema: a.sharing === "2",
     micMuted: a.mic === "0",
     deafened: a.deaf === "1",
     avatar: p.isLocal ? sessionAvatarSeed : a.av || p.identity,

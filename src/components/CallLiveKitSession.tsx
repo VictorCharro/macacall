@@ -365,11 +365,17 @@ function ScreenWatchManager() {
   useEffect(() => {
     function sync() {
       room.remoteParticipants.forEach((p) => {
+        // Cinema: todo mundo da call assiste (e ouve) sem precisar clicar.
+        const cinema = [...p.trackPublications.values()].some(
+          (pub) => pub.source === Track.Source.ScreenShare && pub.trackName === "cinema",
+        );
         p.trackPublications.forEach((pub) => {
           if (pub.source !== Track.Source.ScreenShare && pub.source !== Track.Source.ScreenShareAudio) return;
           const key =
             pub.source === Track.Source.ScreenShare ? screenWatchKey(p.identity, pub.trackName) : p.identity;
-          const want = isWatching(key);
+          const isCinemaPub =
+            cinema && (pub.source === Track.Source.ScreenShareAudio || pub.trackName === "cinema");
+          const want = isCinemaPub || isWatching(key);
           if (pub.isDesired !== want) pub.setSubscribed(want);
         });
       });
