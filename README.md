@@ -1,36 +1,88 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MacaCall
 
-## Getting Started
+Um "Discord 2" pra galera: um servidor só, com canais de voz e texto fixos,
+compartilhamento de tela em alta qualidade e app pra Windows. Sem conta e
+sem banco de dados: abre, digita o nome e entra.
 
-First, run the development server:
+- **Site:** https://macacall.vercel.app
+- **App pra Windows:** instalador na última release em
+  [Releases](https://github.com/VictorCharro/macacall/releases) (arquivo
+  `MacaCall-Setup-<versão>.exe`). Depois de instalado, ele se atualiza sozinho.
+
+## O que tem
+
+**Voz e tela**
+- Canais de voz fixos: Call, Partido PB e Castigo do Pedrão.
+- Transmissão de tela até 4K/60 fps, sempre no perfil Movimento (fluidez
+  primeiro). Qualidade muda ao vivo (resolução e fps).
+- Duas telas ao mesmo tempo por pessoa, cada uma no seu quadro.
+- Assistir sob demanda: a tela dos outros só baixa quando você clica em Assistir.
+- Cinema: botão de claquete na call pra passar um filme (janela do Stremio)
+  pra todo mundo, em 1080p com o som do filme.
+- Volume por pessoa até 200% (botão direito), salvo por pessoa.
+- Indicador de ping, anel verde de quem está falando, supressão de ruído
+  opcional, reconexão automática, sons de entrar/sair/mutar.
+
+**Chat (#geral)**
+- Mensagens, respostas, editar e apagar (3 pontinhos ou botão direito).
+- Arquivos e prints até 10 MB (clipe, arrastar ou Ctrl+V), com prévia antes
+  de enviar. Imagem tem Copiar/Salvar no botão direito.
+- Menção com @ (e @todos), com destaque, som e notificação.
+- Só quem está online recebe: não tem servidor guardando mensagem nem arquivo.
+
+**Só no app desktop (Windows)**
+- Áudio da transmissão só dos apps escolhidos (a call nunca vaza pra
+  transmissão).
+- Atalhos globais de mutar/ensurdecer com qualquer tecla, funcionando em jogo.
+- Overlay no canto da tela durante jogo em tela cheia, com quem está falando.
+- "Jogando agora" embaixo do seu nome.
+- Aviso no canto da tela quando alguém entra numa call, com botão "Entrar na call".
+- Abrir junto com o Windows (minimizado na bandeja).
+- Atualização automática.
+
+## Como funciona
+
+- **Next.js 16 + LiveKit (Cloud).** Voz, vídeo e tela vão pelo LiveKit.
+- **Sem banco:** todo mundo com o app aberto fica numa sala invisível do
+  LiveKit (o "lobby"). Dela vêm a lista de quem está online, quem está em qual
+  call, o chat (text streams) e os arquivos (byte streams). O histórico do chat
+  fica no navegador de cada um e é repassado pra quem chega.
+- **App desktop:** Electron que abre o site da Vercel (pasta `desktop/`),
+  mais um helper nativo em C++ (`desktop/native/audiocap.cpp`) pra capturar
+  o som por app e detectar o jogo em primeiro plano.
+
+Detalhes de arquitetura, decisões e bugs já resolvidos estão em
+[`doc.md`](doc.md).
+
+## Rodar em dev
+
+Precisa de Node 20+ e de um projeto no LiveKit (Cloud ou servidor próprio).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+# .env.local
+LIVEKIT_URL=wss://<seu-projeto>.livekit.cloud
+LIVEKIT_API_KEY=...
+LIVEKIT_API_SECRET=...
+
+npm run dev        # http://localhost:3000
+npm run lint
+npm run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+App desktop (aponta pro site publicado):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+cd desktop
+npm install
+npm start
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Publicar
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Site:** todo push na `master` vira deploy na Vercel.
+- **App desktop:** todo push na `master` que mexe em `desktop/` roda o
+  workflow "Desktop release" (`.github/workflows/desktop-release.yml`), que
+  compila o helper nativo, gera o instalador, sobe a versão e publica no
+  GitHub Releases. Os apps instalados baixam sozinhos. Mudança só no site
+  não precisa de release: o app carrega o site.

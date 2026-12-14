@@ -34,20 +34,13 @@ removes that warning if this ever needs to go out more broadly.
 
 ## Releasing an update
 
-The app checks GitHub Releases for updates (see "Auto-update" below), which
-only works if **every** release includes both files `npm run dist` produces
-in `desktop/dist/`:
-
-- `MacaCall-Setup-<version>.exe` -- the installer itself
-- `latest.yml` -- tells electron-updater a newer version exists and where
-  to get it; without this file the app just never sees the release
-
-1. Bump `"version"` in `desktop/package.json`.
-2. `npm run dist`.
-3. Create a GitHub release (tag can be anything, e.g. `desktop-v1.1.0`) and
-   attach both files from `desktop/dist/` -- the `.blockmap` too if present,
-   it lets electron-updater download only the changed bytes instead of the
-   whole installer again.
+Automatic: every push to `master` that touches `desktop/` runs the
+"Desktop release" workflow (`.github/workflows/desktop-release.yml`) on a
+Windows runner. It compiles `native/audiocap.cpp` with MSVC, bumps the patch
+version, runs `npm run dist` and publishes the installer, `latest.yml` and
+the blockmap to GitHub Releases (tag `desktop-v<version>`). Installed apps
+pick it up through the auto-updater. Site-only changes need no release,
+since the app loads the deployed site.
 
 ## Auto-update
 
@@ -73,14 +66,21 @@ missing it from either one blocks the whole thing silently, no error.
 
 ## Files
 
-- `main.js` -- Electron main process: window creation, tray, single-instance
-  lock, external-link handling, minimize-to-tray on close, screen-share
-  source picking.
-- `preload.js` -- intentionally empty; the web app needs no Electron-specific
-  APIs, so `contextIsolation`/`nodeIntegration` stay locked down.
-- `picker.html` / `picker-preload.js` -- the screen/window picker shown when
-  someone clicks "compartilhar tela" (see "Screen sharing" above).
-- `dialog.html` / `dialog-preload.js` -- the themed dialog used for the
-  "update ready, restart now?" prompt.
-- `icon.ico` -- copied from `src/app/favicon.ico`. Replace both together if
-  the app icon ever changes, so the desktop shell and the web favicon match.
+- `main.js` -- Electron main process: window, tray, single-instance lock,
+  screen-share picker, per-app share audio, global shortcuts (uiohook),
+  game overlay, "Jogando agora" detection, join toast, autostart, clipboard,
+  auto-update window.
+- `preload.js` -- the only bridge the site sees (`window.macacallDesktop`):
+  overlay, shortcuts, system audio, activity, share source names, join
+  toast, autostart, clipboard, focus.
+- `picker.html` / `picker-preload.js` -- screen/window picker with the
+  per-app audio checkboxes.
+- `overlay.html` / `overlay-preload.js` -- in-game overlay (who is in the
+  call, who is talking).
+- `join-toast.html` / `join-toast-preload.js` -- "Fulano entrou em Call"
+  popup with the "Entrar na call" button.
+- `update.html` / `update-preload.js` -- update window.
+- `native/audiocap.cpp` (+ built `macacall-audiocap.exe`) -- helper for
+  per-process audio capture (`--capture`), audio session list (`--list`)
+  and foreground window watch (`--foreground`).
+- `icon.ico`, `logo.png` -- app icons.
