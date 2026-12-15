@@ -217,7 +217,8 @@ do app** -- o resto é secundário.
   - **Sem legenda**: `cc_load_policy: 0` + `unloadModule("captions"/"cc")`
     no ready e a cada PLAYING (vinha legenda em inglês ligada; 15/12).
   - **Som pra todo mundo** (15/12, "nem todo mundo ouve"): no ready o player
-    é desmutado e vai pra 100 (o YouTube lembra o mudo/volume antigo de cada
+    é desmutado e vai pra 20% (`START_VOLUME`; 100 era alto demais, pedido
+    do dono) (o YouTube lembra o mudo/volume antigo de cada
     pessoa no embed). Se o navegador deixar tocar só mudo (autoplay), o
     relógio de 500 ms percebe (`isMuted()` sem a pessoa ter mutado) e
     aparece "O vídeo está sem som aqui. Clique pra ouvir" (clique na página

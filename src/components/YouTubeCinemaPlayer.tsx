@@ -22,6 +22,9 @@ function fmt(t: number) {
  * compartilhado do cinema (useCinemaSync) manda play/pause/posição. Volume é
  * só seu. Mesma regra de controle do cinema: quem criou, ou todos se liberado.
  */
+/** Volume inicial do YouTube no Cinema (100 ficava alto demais; pedido do dono). */
+const START_VOLUME = 20;
+
 function hideCaptions(p: YTPlayer | null) {
   try {
     p?.unloadModule?.("captions");
@@ -46,7 +49,7 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
   const [cur, setCur] = useState(0);
   const [dur, setDur] = useState(0);
   const [seek, setSeek] = useState<number | null>(null);
-  const [volume, setVolume] = useState(100);
+  const [volume, setVolume] = useState(START_VOLUME);
   const [muted, setMuted] = useState(false);
   const [hiddenSync, setHiddenSync] = useState<string | null>(null);
   // O navegador deixou tocar, mas sem som (autoplay mudo), ou o YouTube
@@ -101,7 +104,7 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
               // Começa no volume da nossa barra, não no que o YouTube
               // lembrou dessa pessoa (podia estar mudo ou em 0).
               player?.unMute();
-              player?.setVolume(100);
+              player?.setVolume(START_VOLUME);
               setDur(player?.getDuration() ?? 0);
               setReady(true);
               setBuffering(false);
@@ -162,8 +165,8 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
     const p = playerRef.current;
     if (!p) return;
     p.unMute();
-    p.setVolume(volume || 100);
-    if (!volume) setVolume(100);
+    p.setVolume(volume || START_VOLUME);
+    if (!volume) setVolume(START_VOLUME);
     setMuted(false);
     setSoundBlocked(false);
   };
