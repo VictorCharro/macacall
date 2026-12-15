@@ -214,6 +214,14 @@ do app** -- o resto é secundário.
   cada um toca no próprio PC. Sync igual ao do cinema, mas só pula (o YouTube
   não aceita 1,05x). Título vem do oEmbed do YouTube. Autoplay bloqueado:
   botão "Clique pra assistir junto".
+  - **Sem legenda**: `cc_load_policy: 0` + `unloadModule("captions"/"cc")`
+    no ready e a cada PLAYING (vinha legenda em inglês ligada; 15/12).
+  - **Som pra todo mundo** (15/12, "nem todo mundo ouve"): no ready o player
+    é desmutado e vai pra 100 (o YouTube lembra o mudo/volume antigo de cada
+    pessoa no embed). Se o navegador deixar tocar só mudo (autoplay), o
+    relógio de 500 ms percebe (`isMuted()` sem a pessoa ter mutado) e
+    aparece "O vídeo está sem som aqui. Clique pra ouvir" (clique na página
+    libera o som no iframe).
 - **Painel de transmissão** (`SharePanel.tsx`, no canto inferior esquerdo,
   em volta do "Voz conectada"): telas ao vivo com nome/ícone da janela (o
   desktop manda `share-source-picked` ao escolher no seletor), botões

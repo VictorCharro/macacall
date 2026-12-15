@@ -22,6 +22,15 @@ function fmt(t: number) {
  * compartilhado do cinema (useCinemaSync) manda play/pause/posição. Volume é
  * só seu. Mesma regra de controle do cinema: quem criou, ou todos se liberado.
  */
+function hideCaptions(p: YTPlayer | null) {
+  try {
+    p?.unloadModule?.("captions");
+    p?.unloadModule?.("cc");
+  } catch {
+    // versão do player sem esses módulos
+  }
+}
+
 export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void }) {
   const { state: s, isHost, canControl, update, stop, setPlayer, syncError } = useCinema();
   const room = useRoomContext();
@@ -40,6 +49,9 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
   const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
   const [hiddenSync, setHiddenSync] = useState<string | null>(null);
+  // O navegador deixou tocar, mas sem som (autoplay mudo), ou o YouTube
+  // lembrou um mudo/volume antigo dessa pessoa: precisa de um clique.
+  const [soundBlocked, setSoundBlocked] = useState(false);
   const videoId = youtubeIdFromStream(s?.streamUrl);
 
   useEffect(() => {
@@ -77,12 +89,19 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
             playsinline: 1,
             modestbranding: 1,
             iv_load_policy: 3,
+            // Sem legenda (vinha em inglês ligada pra alguns).
+            cc_load_policy: 0,
             origin: window.location.origin,
           },
           events: {
             onReady: () => {
               if (cancelled) return;
               playerRef.current = player;
+              hideCaptions(player);
+              // Começa no volume da nossa barra, não no que o YouTube
+              // lembrou dessa pessoa (podia estar mudo ou em 0).
+              player?.unMute();
+              player?.setVolume(100);
               setDur(player?.getDuration() ?? 0);
               setReady(true);
               setBuffering(false);
@@ -92,6 +111,7 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
               if (e.data === YT_STATE.PLAYING) {
                 setBuffering(false);
                 setBlocked(false);
+                hideCaptions(player);
                 setDur(player?.getDuration() ?? 0);
                 // Voltou a tocar depois de carregar: acerta com a sala.
                 syncRef.current();
@@ -122,7 +142,8 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
     };
   }, [videoId]);
 
-  // Relógio da barra (o player do YouTube não avisa o tempo sozinho).
+  // Relógio da barra (o player do YouTube não avisa o tempo sozinho). Também
+  // vê se o vídeo está tocando mudo sem a pessoa ter mutado.
   useEffect(() => {
     if (!ready) return;
     const id = setInterval(() => {
@@ -131,9 +152,21 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
       if (seek === null) setCur(p.getCurrentTime());
       const d = p.getDuration();
       if (d) setDur(d);
+      const playing = p.getPlayerState() === YT_STATE.PLAYING;
+      setSoundBlocked(playing && !muted && volume > 0 && p.isMuted());
     }, 500);
     return () => clearInterval(id);
-  }, [ready, seek]);
+  }, [ready, seek, muted, volume]);
+
+  const enableSound = () => {
+    const p = playerRef.current;
+    if (!p) return;
+    p.unMute();
+    p.setVolume(volume || 100);
+    if (!volume) setVolume(100);
+    setMuted(false);
+    setSoundBlocked(false);
+  };
 
   // Aplica o estado compartilhado no player.
   const sync = useCallback(() => {
@@ -217,6 +250,7 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
           type="button"
           onClick={() => {
             playerRef.current?.playVideo();
+            enableSound();
             setBlocked(false);
           }}
           className="absolute inset-0 flex items-center justify-center bg-black/60 text-white"
@@ -224,6 +258,16 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
           <span className="flex items-center gap-2 rounded-full bg-primary px-5 py-3 font-bold">
             <Play className="h-5 w-5" /> Clique pra assistir junto
           </span>
+        </button>
+      )}
+
+      {soundBlocked && !blocked && !failed && (
+        <button
+          type="button"
+          onClick={enableSound}
+          className="absolute inset-x-0 top-1/2 z-10 mx-auto flex w-fit -translate-y-1/2 items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-bold text-white shadow-xl"
+        >
+          <VolumeX className="h-5 w-5" /> O vídeo está sem som aqui. Clique pra ouvir
         </button>
       )}
 

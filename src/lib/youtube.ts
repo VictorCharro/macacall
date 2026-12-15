@@ -92,6 +92,8 @@ export type YTPlayer = {
   mute: () => void;
   unMute: () => void;
   isMuted: () => boolean;
+  /** Não documentado, mas é o jeito que funciona de tirar a legenda. */
+  unloadModule?: (name: string) => void;
   destroy: () => void;
 };
 
