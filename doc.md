@@ -424,6 +424,14 @@ usar o RNNoise, ele sai.
   do mic é publicada e quando a escolha muda (fila sequencial + id da
   última escolha pra não embaralhar trocas rápidas). O mic vai cru enquanto
   o filtro carrega: entrar na call nunca espera o download.
+- **Religa o som dos outros depois de cada troca** (`kickRemoteAudio`):
+  bug relatado em 15/12/2026 -- trocar pro DeepFilterNet no meio da call
+  deixava a pessoa sem ouvir ninguém até Ctrl+R. Suspeita (não reproduzido
+  fora do PC dele): o DeepFilterNet monta o modelo de uma vez no thread de
+  áudio (segundos de CPU) e isso derrubava a saída da call. Depois de cada
+  troca (e 2 s depois) chama `room.startAudio()`, o mesmo do botão "ativar o
+  som": retoma o AudioContext da call e reconecta cada voz remota nele. Não
+  mexe no que é enviado.
 - **DeepFilterNet3** (`@workadventure/noise-suppression/deepfilternet`,
   MIT; DeepFilterNet MIT/Apache-2.0): wasm 14,6 MB + modelo 8 MB + worklet.
   O Turbopack acha esses arquivos pelo `new URL(..., import.meta.url)` da

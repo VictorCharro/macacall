@@ -151,6 +151,7 @@ export default function CallLiveKitSession({
  * nos dois casos.
  */
 function NoiseFilter() {
+  const room = useRoomContext();
   const { microphoneTrack } = useLocalParticipant();
   const track = microphoneTrack?.track as LocalAudioTrack | undefined;
   const [wanted, setWanted] = useState<NoiseFilterKind>(() => getNoiseFilterKind());
@@ -213,8 +214,27 @@ function NoiseFilter() {
         }
       } catch (err) {
         console.warn("[noise-filter]", err);
+      } finally {
+        if (!stale()) kickRemoteAudio();
       }
     });
+
+    // Bug relatado em 15/12: trocar pro DeepFilterNet no meio da call
+    // deixava a pessoa sem ouvir ninguém até dar Ctrl+R. O DeepFilterNet
+    // monta o modelo de uma vez no thread de áudio (segundos de CPU) e isso
+    // podia derrubar a saída da call. Depois de cada troca, religa o som dos
+    // outros do jeito que o botão "ativar o som" faz (`room.startAudio`:
+    // retoma o AudioContext da call e reconecta cada voz nele) -- agora e de
+    // novo 2 s depois, caso o thread ainda esteja pesado.
+    function kickRemoteAudio() {
+      const kick = () => {
+        if (room.state !== ConnectionState.Connected) return;
+        room.startAudio().catch(() => {});
+      };
+      kick();
+      window.setTimeout(kick, 2000);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track, wanted]);
 
   useEffect(() => () => setNoiseFilterStatus({ state: "idle" }), []);
