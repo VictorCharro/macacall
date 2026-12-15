@@ -55,6 +55,21 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
   // O navegador deixou tocar, mas sem som (autoplay mudo), ou o YouTube
   // lembrou um mudo/volume antigo dessa pessoa: precisa de um clique.
   const [soundBlocked, setSoundBlocked] = useState(false);
+  // Mouse parado em cima do vídeo tocando: some o cursor e os controles,
+  // igual player de filme. Mexeu, volta.
+  const [idle, setIdle] = useState(false);
+  const idleTimer = useRef<number | null>(null);
+  const wakeUp = useCallback(() => {
+    setIdle(false);
+    if (idleTimer.current) window.clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => setIdle(true), 2500);
+  }, []);
+  useEffect(
+    () => () => {
+      if (idleTimer.current) window.clearTimeout(idleTimer.current);
+    },
+    [],
+  );
   const videoId = youtubeIdFromStream(s?.streamUrl);
 
   useEffect(() => {
@@ -206,6 +221,7 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
   }, [sync]);
 
   if (!s?.active || !videoId) return null;
+  const hideUi = idle && s.isPlaying && !blocked && !soundBlocked;
   const host = room.getParticipantByIdentity(s.hostIdentity);
   const hostName = isHost ? "você" : host?.name || "o host";
   const shown = seek ?? cur;
@@ -215,12 +231,14 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
   return (
     <div
       ref={wrapRef}
-      className="group relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-black"
+      onMouseMove={wakeUp}
+      onMouseDown={wakeUp}
+      className={`group relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-black ${hideUi ? "cursor-none" : ""}`}
     >
       {/* O iframe não recebe clique: os controles são os nossos (sincronizados). */}
       <div ref={hostRef} className="pointer-events-none min-h-0 flex-1 [&>iframe]:h-full [&>iframe]:w-full" />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3 text-sm text-white opacity-0 transition group-hover:opacity-100">
+      <div className={`pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3 text-sm text-white opacity-0 transition ${hideUi ? "" : "group-hover:opacity-100"}`}>
         <MonitorPlay className="h-4 w-4 text-danger" />
         <span className="truncate font-bold">{s.title}</span>
         <span className="ml-auto flex items-center gap-1 text-xs text-white/70">
@@ -274,7 +292,11 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
         </button>
       )}
 
-      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pb-3 pt-8 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+      <div
+        className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pb-3 pt-8 opacity-0 transition ${
+          hideUi ? "pointer-events-none" : "focus-within:opacity-100 group-hover:opacity-100"
+        }`}
+      >
         <input
           type="range"
           min={0}

@@ -223,6 +223,12 @@ do app** -- o resto é secundário.
     relógio de 500 ms percebe (`isMuted()` sem a pessoa ter mutado) e
     aparece "O vídeo está sem som aqui. Clique pra ouvir" (clique na página
     libera o som no iframe).
+  - **Mouse some** com 2,5 s parado em cima do vídeo tocando (cursor e
+    controles, igual player de filme); mexer ou clicar volta. Não some com
+    o vídeo pausado nem com os avisos de clique na tela.
+  - **Qualidade: não tem.** A API do YouTube não deixa mais escolher
+    (`setPlaybackQuality` virou no-op em 2019); o player escolhe sozinho
+    pelo tamanho do quadro e pela internet. Tela cheia tende a subir.
 - **Painel de transmissão** (`SharePanel.tsx`, no canto inferior esquerdo,
   em volta do "Voz conectada"): telas ao vivo com nome/ícone da janela (o
   desktop manda `share-source-picked` ao escolher no seletor), botões
