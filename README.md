@@ -19,6 +19,9 @@ sem banco de dados: abre, digita o nome e entra.
 - Assistir sob demanda: a tela dos outros só baixa quando você clica em Assistir.
 - Cinema: botão de claquete na call pra passar um filme (janela do Stremio)
   pra todo mundo, em 1080p com o som do filme.
+- Dois Cinemas ao mesmo tempo na mesma call (Cinema 1 e Cinema 2), cada um
+  na sua tela e totalmente independente: pausar, pular, trocar o vídeo ou
+  mexer no volume de um não muda o outro.
 - Volume por pessoa até 200% (botão direito), salvo por pessoa.
 - Supressão de ruído no mic à escolha em Configurações > Voz e vídeo:
   DeepFilterNet (padrão, melhor qualidade), RNNoise (leve) ou sem filtro.

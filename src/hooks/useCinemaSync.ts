@@ -65,7 +65,10 @@ export type CinemaSync = {
   syncError: string | null;
 };
 
-const TOPIC = "mc-cinema";
+/** Quantos Cinemas independentes cabem na mesma call (cada um é uma tela). */
+export const CINEMA_SLOTS = 2;
+/** Tópico de cada Cinema: o primeiro mantém o nome antigo. */
+export const cinemaTopic = (slot: number) => (slot === 0 ? "mc-cinema" : `mc-cinema-${slot + 1}`);
 const HEARTBEAT_MS = 4000;
 export const MAX_LATENCY_S = 3;
 /** Depois de pular o vídeo, espera isso antes de pular de novo (deixa carregar). */
@@ -152,7 +155,12 @@ const EMPTY: CinemaState = {
   allowEveryoneControl: true,
 };
 
-export function useCinemaSync(): CinemaSync {
+/**
+ * Um Cinema da call. Cada `slot` tem seu próprio tópico, estado, dono,
+ * heartbeat e avisos: nada de um mexe no outro (pausar o Cinema 1 não pausa o 2).
+ */
+export function useCinemaSync(slot = 0): CinemaSync {
+  const TOPIC = cinemaTopic(slot);
   const room = useRoomContext();
   const [state, setState] = useState<CinemaState | null>(null);
   const stateRef = useRef<CinemaState | null>(null);
@@ -175,7 +183,7 @@ export function useCinemaSync(): CinemaSync {
         .publishData(new TextEncoder().encode(JSON.stringify(msg)), { reliable: true, topic: TOPIC })
         .catch(() => {});
     },
-    [room],
+    [room, TOPIC],
   );
 
   const playerTime = (fallback: number) => playerRef.current?.getTime() ?? fallback;
@@ -201,7 +209,7 @@ export function useCinemaSync(): CinemaSync {
           }, 1000);
         });
     },
-    [room],
+    [room, TOPIC],
   );
 
   /** Estado atual com o tempo do seu player (quem está tocando de fato). */
@@ -359,7 +367,7 @@ export function useCinemaSync(): CinemaSync {
     };
     // snapshot/playerTime leem refs; não precisam recriar o listener.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room, commit, publishState, sendState]);
+  }, [room, commit, publishState, sendState, TOPIC]);
 
   // Entrou: pede o estado pro host. Alguém entrou: o host manda.
   useEffect(() => {

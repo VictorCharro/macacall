@@ -62,7 +62,7 @@ import { CinemaPlayer } from "@/components/CinemaPlayer";
 import { YouTubeCinemaPlayer } from "@/components/YouTubeCinemaPlayer";
 import { YouTubeLinkModal } from "@/components/YouTubeLink";
 import { youtubeIdFromStream } from "@/lib/youtube";
-import { useCinema } from "@/components/CinemaProvider";
+import { CinemaSlotProvider, useCinema, useCinemas } from "@/components/CinemaProvider";
 import { avatarUrl } from "@/lib/avatar";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
 import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
@@ -81,9 +81,12 @@ type StageItem = {
   participant: Participant;
   /** O player do Cinema integrado (um "tile" a mais na grade). */
   cinema?: true;
+  /** Qual Cinema (0 = Cinema 1, 1 = Cinema 2). */
+  cinemaIndex?: number;
 };
 
-const CINEMA_KEY = "cinema-player";
+/** Chave do quadro de cada Cinema na grade. */
+const cinemaKey = (i: number) => (i === 0 ? "cinema-player" : `cinema-player-${i + 1}`);
 
 export function CallInterface({
   channelName,
@@ -140,12 +143,13 @@ export function CallInterface({
     (p) => !videoParticipantKeys.has(`${p.identity}:${Track.Source.Camera}`),
   );
 
-  const cinema = useCinema();
-  const [cinemaPicker, setCinemaPicker] = useState(false);
-  const [cinemaRetry, setCinemaRetry] = useState(0);
-  const [youtubePicker, setYoutubePicker] = useState(false);
-  // Onde o player do Cinema aparece (ver cinemaLayer).
-  const [cinemaSlot, setCinemaSlot] = useState<HTMLDivElement | null>(null);
+  const cinemas = useCinemas();
+  // Onde o player de cada Cinema aparece (ver CinemaLayer). Setters do
+  // useState são estáveis: dá pra usar como ref callback.
+  const [cinemaSlot1, setCinemaSlot1] = useState<HTMLDivElement | null>(null);
+  const [cinemaSlot2, setCinemaSlot2] = useState<HTMLDivElement | null>(null);
+  const cinemaSlots = [cinemaSlot1, cinemaSlot2];
+  const setCinemaSlots = [setCinemaSlot1, setCinemaSlot2];
   const [screensOnly, setScreensOnly] = useScreensOnly();
   const [stripHidden, setStripHidden] = useStoredFlag("macacall-hide-strip");
   const allStageItems: StageItem[] = [
@@ -164,11 +168,16 @@ export function CallInterface({
     })),
   ];
   // "Mostrar apenas telas compartilhadas": esconde avatares e câmeras.
-  // O Cinema integrado entra como mais um quadro (o primeiro).
-  const cinemaActive = Boolean(cinema.state?.active);
+  // Cada Cinema integrado ativo entra como mais um quadro (os primeiros).
+  const activeCinemas = cinemas.flatMap((c, i) => (c.state?.active ? [i] : []));
   const { localParticipant } = useLocalParticipant();
   const stageItems: StageItem[] = [
-    ...(cinemaActive ? [{ key: CINEMA_KEY, participant: localParticipant, cinema: true as const }] : []),
+    ...activeCinemas.map((i) => ({
+      key: cinemaKey(i),
+      participant: localParticipant,
+      cinema: true as const,
+      cinemaIndex: i,
+    })),
     ...(screensOnly
       ? allStageItems.filter((i) => i.trackRef?.source === Track.Source.ScreenShare)
       : allStageItems),
@@ -265,7 +274,7 @@ export function CallInterface({
   const regularContent = spotlightItem ? (
     <div className="group/stage flex h-full flex-col gap-2">
       {spotlightItem.cinema ? (
-        <CinemaSlot size="focus" slotRef={setCinemaSlot} />
+        <CinemaSlot size="focus" slotRef={setCinemaSlots[spotlightItem.cinemaIndex ?? 0]} />
       ) : (
         <Tile
           trackRef={spotlightItem.trackRef}
@@ -310,7 +319,12 @@ export function CallInterface({
         <div className="flex shrink-0 gap-3 overflow-x-auto py-1">
           {otherItems.map((i) =>
             i.cinema ? (
-              <CinemaSlot key={i.key} size="thumb" slotRef={setCinemaSlot} onFocus={() => setFocusedKey(i.key)} />
+              <CinemaSlot
+                key={i.key}
+                size="thumb"
+                slotRef={setCinemaSlots[i.cinemaIndex ?? 0]}
+                onFocus={() => setFocusedKey(i.key)}
+              />
             ) : (
             <Tile
               key={i.key}
@@ -345,7 +359,7 @@ export function CallInterface({
           <CinemaSlot
             key={i.key}
             size="grid"
-            slotRef={setCinemaSlot}
+            slotRef={setCinemaSlots[i.cinemaIndex ?? 0]}
             style={tileSize ? { width: tileSize.width, height: tileSize.height } : undefined}
             onFocus={() => {
               setForceGrid(false);
@@ -373,98 +387,26 @@ export function CallInterface({
     </div>
   );
 
-  // Cinema integrado: o player fica montado sempre num lugar só (trocar de
-  // lugar remontaria o <video>/iframe e recarregaria o filme) e é posicionado
-  // por cima do "slot" do Cinema, que entra na grade/destaque/faixa como
-  // qualquer tela. Sem slot visível (faixa escondida), fica oculto e tocando.
-  const [cinemaRect, setCinemaRect] = useState<{ left: number; top: number; width: number; height: number } | null>(
-    null,
-  );
-  const cinemaFocused = spotlightItem?.cinema === true;
-  const measureCinema = useRef<() => void>(() => {});
-  useLayoutEffect(() => {
-    measureCinema.current = () => {
-      const stage = stageRef.current;
-      if (!cinemaSlot || !stage) {
-        setCinemaRect((r) => (r ? null : r));
-        return;
-      }
-      const a = cinemaSlot.getBoundingClientRect();
-      const b = stage.getBoundingClientRect();
-      const next = { left: a.left - b.left, top: a.top - b.top, width: a.width, height: a.height };
-      setCinemaRect((r) =>
-        r &&
-        Math.abs(r.left - next.left) < 0.5 &&
-        Math.abs(r.top - next.top) < 0.5 &&
-        Math.abs(r.width - next.width) < 0.5 &&
-        Math.abs(r.height - next.height) < 0.5
-          ? r
-          : next,
-      );
-    };
-    // A cada render: a grade pode ter mudado de lugar sem mudar de tamanho.
-    measureCinema.current();
-  });
-  useEffect(() => {
-    if (!cinemaSlot) return;
-    const run = () => measureCinema.current();
-    const ro = new ResizeObserver(run);
-    ro.observe(cinemaSlot);
-    if (stageRef.current) ro.observe(stageRef.current);
-    // Rolar a faixa de quadros pequenos move o slot.
-    window.addEventListener("scroll", run, true);
-    window.addEventListener("resize", run);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("scroll", run, true);
-      window.removeEventListener("resize", run);
-    };
-  }, [cinemaSlot]);
-
-  const cinemaLayer = cinemaActive && cinema.state ? (
-    <div
-      className={
-        cinemaRect
-          ? "absolute z-[5] flex flex-col"
-          : "pointer-events-none absolute h-px w-px overflow-hidden opacity-0"
-      }
-      style={cinemaRect ?? undefined}
-    >
-      {youtubeIdFromStream(cinema.state.streamUrl) ? (
-        <YouTubeCinemaPlayer key={cinema.state.streamUrl} onOpenPicker={() => setYoutubePicker(true)} />
-      ) : (
-        <CinemaPlayer
-          key={`${cinema.state.streamUrl}|${cinemaRetry}`}
-          onOpenPicker={() => setCinemaPicker(true)}
-          onRetry={() => setCinemaRetry((n) => n + 1)}
-        />
-      )}
-      {!cinemaFocused && cinemaRect && (
-        // Quadro pequeno/grade: o clique destaca (os controles ficam pro destaque).
-        <button
-          type="button"
-          onClick={() => {
-            setForceGrid(false);
-            setFocusedKey(CINEMA_KEY);
-          }}
-          title="Clique pra destacar"
-          className="absolute inset-0 rounded-xl border-2 border-transparent transition hover:border-secondary/60"
-        >
-          <span className="absolute bottom-1.5 left-1.5 flex max-w-[90%] items-center gap-1 truncate rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-semibold text-white">
-            <Clapperboard className="h-3.5 w-3.5 shrink-0 text-secondary" />
-            <span className="truncate">Cinema: {cinema.state.title}</span>
-          </span>
-        </button>
-      )}
-    </div>
-  ) : null;
-
   const stageContent = (
     <>
       {regularContent}
-      {cinemaLayer}
-      {cinemaPicker && <CinemaPanel onClose={() => setCinemaPicker(false)} />}
-      {youtubePicker && <YouTubeLinkModal onClose={() => setYoutubePicker(false)} />}
+      {/* Um player por Cinema, cada um com key fixa: nunca troca de lugar no
+          DOM (remontar recarregaria o vídeo), nem quando o outro acaba. */}
+      {cinemas.map((_, i) => (
+        <CinemaSlotProvider key={i} index={i}>
+          <CinemaLayer
+            index={i}
+            slot={cinemaSlots[i] ?? null}
+            stageRef={stageRef}
+            focused={spotlightItem?.cinemaIndex === i}
+            label={activeCinemas.length > 1 ? `Cinema ${i + 1}` : "Cinema"}
+            onFocus={() => {
+              setForceGrid(false);
+              setFocusedKey(cinemaKey(i));
+            }}
+          />
+        </CinemaSlotProvider>
+      ))}
     </>
   );
 
@@ -654,6 +596,119 @@ const TILE_SIZE = {
   /** Grade: tamanho calculado (bestTileSize) e passado por style. */
   grid: "shrink-0",
 } as const;
+
+type Rect = { left: number; top: number; width: number; height: number };
+
+/**
+ * Player de UM Cinema (o do CinemaSlotProvider em volta). Fica montado sempre
+ * num lugar só (trocar de lugar remontaria o <video>/iframe e recarregaria o
+ * filme) e é posicionado por cima do "slot" desse Cinema, que entra na
+ * grade/destaque/faixa como qualquer tela. Sem slot visível (faixa
+ * escondida), fica oculto e tocando. Cada Cinema tem seu próprio player,
+ * janela de trocar e "tentar de novo": um não mexe no outro.
+ */
+function CinemaLayer({
+  index,
+  slot,
+  stageRef,
+  focused,
+  label,
+  onFocus,
+}: {
+  index: number;
+  slot: HTMLDivElement | null;
+  stageRef: React.RefObject<HTMLDivElement | null>;
+  focused: boolean;
+  label: string;
+  onFocus: () => void;
+}) {
+  const cinema = useCinema();
+  const [picker, setPicker] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [youtubePicker, setYoutubePicker] = useState(false);
+  const [rect, setRect] = useState<Rect | null>(null);
+  const active = Boolean(cinema.state?.active);
+  const measure = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    measure.current = () => {
+      const stage = stageRef.current;
+      if (!slot || !stage || !active) {
+        setRect((r) => (r ? null : r));
+        return;
+      }
+      const a = slot.getBoundingClientRect();
+      const b = stage.getBoundingClientRect();
+      const next = { left: a.left - b.left, top: a.top - b.top, width: a.width, height: a.height };
+      setRect((r) =>
+        r &&
+        Math.abs(r.left - next.left) < 0.5 &&
+        Math.abs(r.top - next.top) < 0.5 &&
+        Math.abs(r.width - next.width) < 0.5 &&
+        Math.abs(r.height - next.height) < 0.5
+          ? r
+          : next,
+      );
+    };
+    // A cada render: a grade pode ter mudado de lugar sem mudar de tamanho.
+    measure.current();
+  });
+  useEffect(() => {
+    if (!slot) return;
+    const run = () => measure.current();
+    const ro = new ResizeObserver(run);
+    ro.observe(slot);
+    if (stageRef.current) ro.observe(stageRef.current);
+    // Rolar a faixa de quadros pequenos move o slot.
+    window.addEventListener("scroll", run, true);
+    window.addEventListener("resize", run);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("scroll", run, true);
+      window.removeEventListener("resize", run);
+    };
+  }, [slot, stageRef]);
+
+  if (!active || !cinema.state) return null;
+  return (
+    <>
+      <div
+        data-cinema={index + 1}
+        className={
+          rect ? "absolute z-[5] flex flex-col" : "pointer-events-none absolute h-px w-px overflow-hidden opacity-0"
+        }
+        style={rect ?? undefined}
+      >
+        {youtubeIdFromStream(cinema.state.streamUrl) ? (
+          <YouTubeCinemaPlayer key={cinema.state.streamUrl} onOpenPicker={() => setYoutubePicker(true)} />
+        ) : (
+          <CinemaPlayer
+            key={`${cinema.state.streamUrl}|${retry}`}
+            onOpenPicker={() => setPicker(true)}
+            onRetry={() => setRetry((n) => n + 1)}
+          />
+        )}
+        {!focused && rect && (
+          // Quadro pequeno/grade: o clique destaca (os controles ficam pro destaque).
+          <button
+            type="button"
+            onClick={onFocus}
+            title="Clique pra destacar"
+            className="absolute inset-0 rounded-xl border-2 border-transparent transition hover:border-secondary/60"
+          >
+            <span className="absolute bottom-1.5 left-1.5 flex max-w-[90%] items-center gap-1 truncate rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-semibold text-white">
+              <Clapperboard className="h-3.5 w-3.5 shrink-0 text-secondary" />
+              <span className="truncate">
+                {label}: {cinema.state.title}
+              </span>
+            </span>
+          </button>
+        )}
+      </div>
+      {picker && <CinemaPanel onClose={() => setPicker(false)} />}
+      {youtubePicker && <YouTubeLinkModal onClose={() => setYoutubePicker(false)} />}
+    </>
+  );
+}
 
 /** Lugar do Cinema na grade: o player é posicionado por cima (CallInterface). */
 function CinemaSlot({

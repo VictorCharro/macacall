@@ -6,7 +6,7 @@ import { ParticipantEvent, Track } from "livekit-client";
 import { Clapperboard, MonitorPlay, X } from "lucide-react";
 import { CinemaPanel } from "@/components/CinemaPanel";
 import { YouTubeLinkForm } from "@/components/YouTubeLink";
-import { useCinema } from "@/components/CinemaProvider";
+import { CinemaSlotProvider, useCinemas } from "@/components/CinemaProvider";
 import { isCinemaName, primaryScreenPub, startCinema, stopAllScreens } from "@/lib/screenShare";
 
 /**
@@ -14,11 +14,18 @@ import { isCinemaName, primaryScreenPub, startCinema, stopAllScreens } from "@/l
  * filme/série pelos addons do Stremio e todo mundo assiste sincronizado,
  * CinemaPlayer). Fallback: transmitir a janela do Stremio (torrent P2P
  * local); aí só quem criou controla, pelo próprio Stremio.
+ *
+ * Cabem 2 Cinemas integrados na mesma call (Cinema 1 e Cinema 2), cada um
+ * uma tela separada e independente. O menu abre no primeiro livre; as abas
+ * em cima escolhem qual Cinema começar ou trocar.
  */
 export function CinemaButton() {
   const { localParticipant: lp } = useLocalParticipant();
   const participants = useParticipants();
-  const cinema = useCinema();
+  const cinemas = useCinemas();
+  // Qual Cinema o menu está mexendo (escolhido ao abrir: o primeiro livre).
+  const [slot, setSlot] = useState(0);
+  const cinema = cinemas[slot] ?? cinemas[0];
   const [open, setOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -79,10 +86,12 @@ export function CinemaButton() {
   }
 
   const integrated = Boolean(cinema.state?.active);
+  const anyIntegrated = cinemas.some((c) => c.state?.active);
+  const playing = cinemas.flatMap((c) => (c.state?.active ? [c.state.title] : []));
   const title = mine
     ? "Cinema: você está passando o filme"
-    : integrated
-      ? `Cinema: ${cinema.state?.title}`
+    : playing.length
+      ? `Cinema: ${playing.join(" / ")}`
       : host
       ? `${host.name || "Alguém"} está passando um filme`
       : "Cinema: ver filme juntos";
@@ -93,13 +102,17 @@ export function CinemaButton() {
         type="button"
         onClick={() => {
           setError(null);
+          if (!open) {
+            const free = cinemas.findIndex((c) => !c.state?.active);
+            setSlot(free === -1 ? 0 : free);
+          }
           setOpen((v) => !v);
         }}
         disabled={Boolean(host) || busy}
         title={title}
         aria-label={title}
         className={`flex h-12 w-12 items-center justify-center rounded-full font-bold shadow-lg transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 ${
-          mine || integrated
+          mine || anyIntegrated
             ? "bg-secondary text-secondary-foreground hover:brightness-110"
             : "bg-card-2 text-foreground hover:brightness-125"
         }`}
@@ -137,7 +150,26 @@ export function CinemaButton() {
               </button>
             </>
           ) : (
-            <>
+            <CinemaSlotProvider index={slot}>
+              {cinemas.length > 1 && (
+                <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-card-2 p-1">
+                  {cinemas.map((c, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setSlot(i)}
+                      className={`min-w-0 rounded-lg px-2 py-1 text-left transition ${
+                        slot === i ? "bg-card text-accent shadow" : "text-muted hover:text-accent"
+                      }`}
+                    >
+                      <span className="block text-xs font-bold">Cinema {i + 1}</span>
+                      <span className="block truncate text-[10px]">
+                        {c.state?.active ? c.state.title : "Livre"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -182,11 +214,15 @@ export function CinemaButton() {
               >
                 {busy ? "Aguarde..." : "Escolher a janela"}
               </button>
-            </>
+            </CinemaSlotProvider>
           )}
         </div>
       )}
-      {panelOpen && <CinemaPanel onClose={() => setPanelOpen(false)} />}
+      {panelOpen && (
+        <CinemaSlotProvider index={slot}>
+          <CinemaPanel onClose={() => setPanelOpen(false)} />
+        </CinemaSlotProvider>
+      )}
     </div>
   );
 }

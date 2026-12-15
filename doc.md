@@ -206,6 +206,19 @@ do app** -- o resto é secundário.
     conseguiu tocar / falha de sync) têm X; fechado fica fechado até mudar
     quem falhou.
 
+- **Dois Cinemas na mesma call (15/12, pedido do dono):** `CINEMA_SLOTS = 2`
+  em `useCinemaSync`. O `CinemaProvider` roda um `useCinemaSync(slot)` por
+  Cinema, cada um no seu tópico (`mc-cinema` e `mc-cinema-2`, `cinemaTopic`):
+  estado, dono, controle, heartbeat, eleição de host e avisos de falha
+  separados, então pausar/pular/trocar num não mexe no outro (volume já era
+  só de cada player). `useCinema()` lê o Cinema do `CinemaSlotProvider` em
+  volta (padrão o 1); `useCinemas()` devolve os dois. No CallStage cada
+  Cinema ativo é um quadro (`cinemaKey(i)`, com `cinemaIndex`) e tem seu
+  `CinemaLayer` (player, janela de trocar e retry próprios), com key fixa
+  pelo índice: acabar o Cinema 1 não remonta o 2. No botão de claquete, o
+  menu abre no primeiro Cinema livre e tem abas "Cinema 1 / Cinema 2" pra
+  escolher qual começar ou trocar. O fallback "Compartilhar janela do
+  Stremio" continua um só (é a tela principal de quem transmite).
 - **YouTube no Cinema** (`lib/youtube.ts`, `YouTubeCinemaPlayer.tsx`,
   `YouTubeLink.tsx`): no botão de claquete, colar um link do YouTube começa o
   cinema com `streamUrl = https://www.youtube.com/watch?v=ID` (mesmo
