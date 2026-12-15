@@ -467,7 +467,7 @@ function MicTest({ idleLevel }: { idleLevel: number }) {
   const level = testing ? testLevel : idleLevel;
   let hint: string;
   if (error) hint = error;
-  else if (!testing) hint = "Fale algo pra ver o nível. Em \u201cTestar\u201d você se escuta com o filtro escolhido, do jeito que os outros te ouvem. Use fone pra não dar eco.";
+  else if (!testing) hint = "Fale algo pra ver o nível. Em \u201cTestar\u201d você se escuta com o filtro escolhido, do jeito que os outros te ouvem. Use fone: na caixa de som dá microfonia.";
   else if (!active)
     hint = filterKind === "deepfilternet" ? "Carregando o filtro (na primeira vez o DeepFilterNet baixa ~22 MB)..." : "Abrindo o microfone...";
   else

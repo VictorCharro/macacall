@@ -454,8 +454,11 @@ Pedido do dono (15/12/2026): ao testar, a call muta e você passa a se ouvir.
   teste + medidor. Parado, o medidor mostra o mic cru (o mesmo de antes);
   testando, mostra o áudio **depois do filtro** (o que vai pros outros).
 - **Caminho do áudio** (`src/lib/micTest.ts`, `startMicTest`): captura
-  separada do mic escolhido com as mesmas constraints padrão do LiveKit
-  (echoCancellation, noiseSuppression, AGC, voiceIsolation) → o mesmo
+  separada do mic escolhido com as constraints padrão do LiveKit
+  (noiseSuppression, AGC, voiceIsolation) **menos echoCancellation**: o
+  navegador usa o que a página toca como referência de eco, e no teste o
+  que toca é a própria voz -- com ele ligado passava só a primeira sílaba
+  e o resto sumia (bug relatado em 15/12). Na call fica ligado. → o mesmo
   `MicNoiseProcessor` do filtro escolhido (DeepFilterNet cai pro RNNoise e
   depois pra nenhum, igual à call) → `<audio>` com `setSinkId` na saída
   escolhida. Não publica nada nem mexe na faixa da call. Trocar mic ou
@@ -469,8 +472,8 @@ Pedido do dono (15/12/2026): ao testar, a call muta e você passa a se ouvir.
 - Com o teste na call ficam dois filtros ligados (o da call, mutada, e o do
   teste): o `onOverload` da call ignora esse período (`isMicTestRunning`)
   pra não trocar a escolha da pessoa pro RNNoise por causa do teste.
-- Sem fone, o cancelamento de eco do navegador pode comer parte da própria
-  voz no teste (e pode dar microfonia): o texto pede fone.
+- Sem cancelamento de eco, testar com caixa de som pode dar microfonia: o
+  texto pede fone.
 
 ## Áudio da transmissão no app desktop (só os apps escolhidos)
 

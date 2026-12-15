@@ -1,8 +1,9 @@
 /**
  * Teste de microfone (Configurações > Voz e vídeo): você se escuta do jeito
  * que os outros te ouvem. Mesmo caminho da call -- mic escolhido, mesmas
- * constraints que o LiveKit usa por padrão (cancelamento de eco, supressão
- * básica e AGC do navegador) e o mesmo filtro de ruído (MicNoiseProcessor) --,
+ * constraints que o LiveKit usa por padrão (supressão básica e AGC do
+ * navegador; o cancelamento de eco fica desligado, ver openMic) e o mesmo
+ * filtro de ruído (MicNoiseProcessor) --,
  * tocando na saída de áudio escolhida.
  *
  * É uma captura separada, só local: não publica nada nem mexe na faixa da
@@ -29,9 +30,13 @@ export type MicTestHandle = {
 
 async function openMic(deviceId?: string): Promise<MediaStream> {
   const base = {
-    // Iguais aos padrões de captura do livekit-client (audioDefaults).
+    // Iguais aos padrões de captura do livekit-client (audioDefaults), menos
+    // o cancelamento de eco: o navegador usa o que a página toca como
+    // referência de "eco", e aqui o que toca é a sua própria voz -- ele
+    // deixava passar a primeira sílaba e cortava o resto. Na call isso não
+    // acontece (o que toca é a voz dos outros), e de fone não há eco.
     autoGainControl: true,
-    echoCancellation: true,
+    echoCancellation: false,
     noiseSuppression: true,
     voiceIsolation: true,
   } as MediaTrackConstraints;
