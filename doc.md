@@ -446,6 +446,32 @@ usar o RNNoise, ele sai.
 - Não mexe em bitrate, codec, RED/DTX, constraints do mic nem na
   transmissão de tela.
 
+## Teste de microfone (Configurações > Voz e vídeo)
+
+Pedido do dono (15/12/2026): ao testar, a call muta e você passa a se ouvir.
+
+- **Componente** `MicTest` (`SettingsModal.tsx`): botão Testar / Parar
+  teste + medidor. Parado, o medidor mostra o mic cru (o mesmo de antes);
+  testando, mostra o áudio **depois do filtro** (o que vai pros outros).
+- **Caminho do áudio** (`src/lib/micTest.ts`, `startMicTest`): captura
+  separada do mic escolhido com as mesmas constraints padrão do LiveKit
+  (echoCancellation, noiseSuppression, AGC, voiceIsolation) → o mesmo
+  `MicNoiseProcessor` do filtro escolhido (DeepFilterNet cai pro RNNoise e
+  depois pra nenhum, igual à call) → `<audio>` com `setSinkId` na saída
+  escolhida. Não publica nada nem mexe na faixa da call. Trocar mic ou
+  filtro reinicia o teste; trocar a saída aplica sem reiniciar.
+- **Mute da call** (`muteForMicTest` no `CallProvider`): ao começar, guarda
+  mic/ensurdecer e liga mudo + ensurdecido (os outros veem, tocam os sons de
+  sempre). Ao parar, trocar de aba ou fechar as configurações, volta como
+  estava; quem já estava mutado continua. Se a pessoa mexeu no mute durante
+  o teste, vale o que ela escolheu. Entrar numa call com o teste ligado
+  também muta.
+- Com o teste na call ficam dois filtros ligados (o da call, mutada, e o do
+  teste): o `onOverload` da call ignora esse período (`isMicTestRunning`)
+  pra não trocar a escolha da pessoa pro RNNoise por causa do teste.
+- Sem fone, o cancelamento de eco do navegador pode comer parte da própria
+  voz no teste (e pode dar microfonia): o texto pede fone.
+
 ## Áudio da transmissão no app desktop (só os apps escolhidos)
 
 - Problema: o "loopback" do Electron/Chromium pega o som do PC inteiro,

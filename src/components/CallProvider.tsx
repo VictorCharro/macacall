@@ -62,6 +62,9 @@ type CallContextValue = {
   reconnecting: boolean;
   toggleMic: () => void;
   toggleDeafen: () => void;
+  /** Teste de microfone (Configurações): `true` muta o mic e o som da call
+   * guardando como estava; `false` devolve como estava, se ninguém mexeu. */
+  muteForMicTest: (on: boolean) => void;
   devicePreferences: DevicePreferences;
   /** Persists the choice and, if a call is active, hot-swaps the live track. */
   setDevicePreference: (kind: DeviceKind, deviceId: string) => void;
@@ -157,6 +160,33 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
   }, [forceDeafened]);
+
+  // Teste de microfone: muta mic + som da call enquanto a pessoa se escuta e
+  // depois volta exatamente como estava (quem já estava mutado continua).
+  // Se a pessoa mexeu no mute durante o teste, respeita o que ela escolheu.
+  const micEnabledRef = useRef(micEnabled);
+  const deafenedRef = useRef(deafened);
+  useEffect(() => {
+    micEnabledRef.current = micEnabled;
+    deafenedRef.current = deafened;
+  }, [micEnabled, deafened]);
+  const micTestPrevRef = useRef<{ mic: boolean; deaf: boolean } | null>(null);
+  const muteForMicTest = useCallback((on: boolean) => {
+    if (on) {
+      if (micTestPrevRef.current) return;
+      micTestPrevRef.current = { mic: micEnabledRef.current, deaf: deafenedRef.current };
+      setMicEnabled(false);
+      setDeafened(true);
+      return;
+    }
+    const prev = micTestPrevRef.current;
+    micTestPrevRef.current = null;
+    if (!prev) return;
+    if (!micEnabledRef.current && deafenedRef.current) {
+      setMicEnabled(prev.mic);
+      setDeafened(prev.deaf);
+    }
+  }, []);
 
   // Tracks the most recently requested room so a slow/stale token fetch
   // (e.g. from a move that's since been followed by another) can't clobber
@@ -336,6 +366,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       reconnecting,
       toggleMic,
       toggleDeafen,
+      muteForMicTest,
       devicePreferences,
       setDevicePreference,
       videoQuality,
@@ -354,6 +385,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       reconnecting,
       toggleMic,
       toggleDeafen,
+      muteForMicTest,
       devicePreferences,
       setDevicePreference,
       videoQuality,

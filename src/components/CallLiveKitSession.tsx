@@ -38,6 +38,7 @@ import {
   type NoiseFilterKind,
 } from "@/lib/noiseFilter";
 import { MicNoiseProcessor, noiseFilterSupported, processorName, type NoiseEngine } from "@/lib/micNoiseProcessor";
+import { isMicTestRunning } from "@/lib/micTest";
 import { applySavedVolumes, setDeafenedVolumes, setVolumeRoom } from "@/lib/volumes";
 import { loadDevicePreferences, type DevicePreferences } from "@/lib/devicePreferences";
 
@@ -171,7 +172,9 @@ function NoiseFilter() {
       }
       setNoiseFilterStatus({ state: "loading", kind: engine });
       const proc = new MicNoiseProcessor(engine, () => {
-        // Áudio picotando: o PC não acompanha o DeepFilterNet.
+        // Áudio picotando: o PC não acompanha o DeepFilterNet. Durante o
+        // teste de microfone há dois filtros ligados: não conta.
+        if (isMicTestRunning()) return;
         setNoiseFilterKind("rnnoise");
         setNotice(
           "Seu PC não deu conta do DeepFilterNet (o áudio podia picotar). Troquei pro RNNoise, que é mais leve. Dá pra voltar em Configurações > Voz e vídeo.",

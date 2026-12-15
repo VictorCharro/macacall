@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell, AudioLines, Layers, AppWindow } from "lucide-react";
+import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell, AudioLines, Layers, AppWindow, Headphones, Square } from "lucide-react";
+import { startMicTest, type MicTestFilter, type MicTestHandle } from "@/lib/micTest";
 import { WindowsTab } from "@/components/WindowsTab";
 import { OverlayTab } from "@/components/OverlayTab";
 import { desktopOverlay } from "@/lib/overlay";
@@ -186,14 +187,6 @@ function VoiceVideoTab() {
                   </option>
                 ))}
               </select>
-
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-card-3">
-                <div
-                  className="h-full rounded-full bg-secondary transition-[width] duration-75"
-                  style={{ width: `${Math.round(level * 100)}%` }}
-                />
-              </div>
-              <p className="mt-1 text-[11px] text-muted">Fale algo pra testar o nível do mic.</p>
             </div>
 
             <div>
@@ -261,6 +254,7 @@ function VoiceVideoTab() {
             </div>
 
             <NoiseFilterSelect />
+            <MicTest idleLevel={level} />
             <SoundsToggle />
 
             <p className="text-[11px] text-muted md:col-span-2">
@@ -400,6 +394,127 @@ function SoundsToggle() {
 }
 
 const ENGINE_NAME = { deepfilternet: "DeepFilterNet", rnnoise: "RNNoise" } as const;
+
+const TEST_FILTER_NAME: Record<MicTestFilter, string> = { ...ENGINE_NAME, off: "sem filtro" };
+
+/**
+ * Teste de microfone: você se escuta passando pelo mesmo mic, filtro de
+ * ruído e saída de áudio da call (src/lib/micTest.ts). Na call, muta o seu
+ * mic e o som que você recebe enquanto testa e devolve como estava ao parar,
+ * trocar de aba ou fechar as configurações.
+ */
+function MicTest({ idleLevel }: { idleLevel: number }) {
+  const { connected, devicePreferences, muteForMicTest } = useCall();
+  const [testing, setTesting] = useState(false);
+  const [filterKind, setFilterKind] = useState<NoiseFilterKind>(() => getNoiseFilterKind());
+  const [testLevel, setTestLevel] = useState(0);
+  const [active, setActive] = useState<MicTestFilter | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [overload, setOverload] = useState(false);
+  const handleRef = useRef<MicTestHandle | null>(null);
+  const sinkId = devicePreferences.audiooutput ?? "";
+
+  useEffect(() => onNoiseFilterChange(setFilterKind), []);
+
+  // Na call: mutado enquanto testa (inclusive se entrar numa call no meio).
+  useEffect(() => {
+    if (!testing || !connected) return;
+    muteForMicTest(true);
+    return () => muteForMicTest(false);
+  }, [testing, connected, muteForMicTest]);
+
+  // Liga o teste; troca de mic ou de filtro reinicia na hora.
+  useEffect(() => {
+    if (!testing) return;
+    let cancelled = false;
+    startMicTest({
+      deviceId: devicePreferences.audioinput || undefined,
+      sinkId: sinkId || undefined,
+      filter: filterKind,
+      onLevel: (l) => {
+        if (!cancelled) setTestLevel(l);
+      },
+      onOverload: () => {
+        if (!cancelled) setOverload(true);
+      },
+    })
+      .then((h) => {
+        if (cancelled) return h.stop();
+        handleRef.current = h;
+        setActive(h.filter);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(micErrorMessage(e));
+        setTesting(false);
+      });
+    return () => {
+      cancelled = true;
+      handleRef.current?.stop();
+      handleRef.current = null;
+      setTestLevel(0);
+      setActive(null);
+      setOverload(false);
+    };
+    // sinkId fica de fora: troca de saída aplica sem reiniciar (abaixo).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testing, devicePreferences.audioinput, filterKind]);
+
+  useEffect(() => {
+    handleRef.current?.setSinkId(sinkId);
+  }, [sinkId]);
+
+  const level = testing ? testLevel : idleLevel;
+  let hint: string;
+  if (error) hint = error;
+  else if (!testing) hint = "Fale algo pra ver o nível. Em \u201cTestar\u201d você se escuta com o filtro escolhido, do jeito que os outros te ouvem. Use fone pra não dar eco.";
+  else if (!active)
+    hint = filterKind === "deepfilternet" ? "Carregando o filtro (na primeira vez o DeepFilterNet baixa ~22 MB)..." : "Abrindo o microfone...";
+  else
+    hint = `Você está se escutando (filtro: ${TEST_FILTER_NAME[active]}).${
+      active !== filterKind && filterKind !== "off" ? " O filtro escolhido não carregou neste aparelho." : ""
+    }${connected ? " A call fica mutada até você parar o teste." : ""}`;
+
+  return (
+    <div className="md:col-span-2">
+      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted">
+        <Headphones className="h-3.5 w-3.5" />
+        Teste de microfone
+      </label>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setTesting((t) => !t);
+          }}
+          className={`flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold transition hover:brightness-110 ${
+            testing ? "bg-danger text-white" : "bg-primary text-primary-foreground"
+          }`}
+        >
+          {testing ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-4 w-4" />}
+          {testing ? "Parar teste" : "Testar"}
+        </button>
+        <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-card-3">
+          <div
+            className="h-full rounded-full bg-secondary transition-[width] duration-75"
+            style={{ width: `${Math.round(level * 100)}%` }}
+          />
+        </div>
+      </div>
+      <p className={`mt-1 text-[11px] ${error ? "text-danger" : "text-muted"}`}>
+        {hint}
+        {overload && testing && (
+          <span className="mt-0.5 block text-danger">
+            {connected
+              ? "O PC apertou com dois filtros ligados (o da call e o do teste), o áudio do teste pode picotar. Na call, sozinho, costuma ir bem."
+              : "Seu PC não está dando conta do DeepFilterNet (o áudio pode picotar). Na call o MacaCall troca sozinho pro RNNoise."}
+          </span>
+        )}
+      </p>
+    </div>
+  );
+}
 
 function statusText(s: NoiseFilterStatus) {
   if (s.state === "loading")
