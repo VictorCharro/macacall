@@ -784,7 +784,10 @@ function Tile({
   // Tela cheia: cursor e controles somem depois de 2s com o mouse parado
   // (voltam ao mexer), igual player de vídeo.
   const [idle, setIdle] = useState(false);
-  const hideChrome = isFullscreen && idle;
+  // Cinema pela janela (fora da miniatura): mouse parado em cima do filme
+  // também some o cursor e os controles, igual ao YouTube do Cinema.
+  const autoHide = isFullscreen || (isCinema && !small);
+  const hideChrome = autoHide && idle;
   const { isMuted } = useTrackMutedIndicator({
     participant,
     source: Track.Source.Microphone,
@@ -816,22 +819,32 @@ function Tile({
   }, [allowFullscreen]);
 
   useEffect(() => {
-    if (!isFullscreen) return;
+    if (!autoHide) return;
     const el = containerRef.current;
-    let timer = window.setTimeout(() => setIdle(true), 2000);
+    // Tela cheia já começa contando; o Cinema na grade só conta com o mouse
+    // em cima (senão o nome some sem ninguém ter passado o mouse).
+    let timer = isFullscreen ? window.setTimeout(() => setIdle(true), 2000) : 0;
     function wake() {
       setIdle(false);
       window.clearTimeout(timer);
       timer = window.setTimeout(() => setIdle(true), 2000);
     }
+    function leave() {
+      if (isFullscreen) return;
+      window.clearTimeout(timer);
+      setIdle(false);
+    }
     el?.addEventListener("mousemove", wake);
     el?.addEventListener("mousedown", wake);
+    el?.addEventListener("mouseleave", leave);
     return () => {
       window.clearTimeout(timer);
       el?.removeEventListener("mousemove", wake);
       el?.removeEventListener("mousedown", wake);
+      el?.removeEventListener("mouseleave", leave);
+      setIdle(false);
     };
-  }, [isFullscreen]);
+  }, [autoHide, isFullscreen]);
 
   function toggleFullscreen(e: React.MouseEvent) {
     e.stopPropagation();
@@ -865,7 +878,7 @@ function Tile({
           : isScreenShare
             ? "border-primary/40"
             : "border-border"
-      } ${onFocus ? "cursor-pointer hover:border-secondary/60" : ""} ${
+      } ${onFocus && !hideChrome ? "cursor-pointer hover:border-secondary/60" : ""} ${
         isFullscreen ? "!aspect-auto !h-screen !w-screen !max-h-none !rounded-none !border-0" : ""
       } ${hideChrome ? "cursor-none" : ""}`}
     >

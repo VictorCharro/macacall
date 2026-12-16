@@ -85,6 +85,21 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
   const failSig = failures.map((f) => `${f.identity}:${f.code}`).join("|");
   const [hiddenFail, setHiddenFail] = useState("");
   const [hiddenSync, setHiddenSync] = useState<string | null>(null);
+  // Mouse parado em cima do vídeo tocando: some o cursor e os controles,
+  // igual ao YouTube do Cinema. Mexeu ou clicou, volta.
+  const [idle, setIdle] = useState(false);
+  const idleTimer = useRef<number | null>(null);
+  const wakeUp = useCallback(() => {
+    setIdle(false);
+    if (idleTimer.current) window.clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => setIdle(true), 2500);
+  }, []);
+  useEffect(
+    () => () => {
+      if (idleTimer.current) window.clearTimeout(idleTimer.current);
+    },
+    [],
+  );
 
   const streamUrl = s?.streamUrl ?? "";
   // O pai usa key={streamUrl}: trocar o stream remonta o player (estado zerado).
@@ -258,6 +273,8 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
   }
 
   if (!s?.active) return null;
+  // Não some pausado, com aviso de clique na tela ou com menu aberto.
+  const hideUi = idle && s.isPlaying && !blocked && !menu;
   const host = room.getParticipantByIdentity(s.hostIdentity);
   const hostName = isHost ? "você" : (host?.name || "o host");
   const episode = s.mediaType === "series" && s.season !== undefined && s.episode !== undefined
@@ -269,7 +286,9 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
   return (
     <div
       ref={wrapRef}
-      className="group relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-black"
+      onMouseMove={wakeUp}
+      onMouseDown={wakeUp}
+      className={`group relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-black ${hideUi ? "cursor-none" : ""}`}
       onPointerLeave={() => setMenu(null)}
     >
       <video
@@ -303,7 +322,7 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
         }}
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3 text-sm text-white opacity-0 transition group-hover:opacity-100">
+      <div className={`pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3 text-sm text-white opacity-0 transition ${hideUi ? "" : "group-hover:opacity-100"}`}>
         <Clapperboard className="h-4 w-4 text-secondary" />
         <span className="truncate font-bold">
           {s.title}
@@ -385,7 +404,11 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
         </button>
       )}
 
-      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pb-3 pt-8 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+      <div
+        className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pb-3 pt-8 opacity-0 transition ${
+          hideUi ? "pointer-events-none" : "focus-within:opacity-100 group-hover:opacity-100"
+        }`}
+      >
         <input
           type="range"
           min={0}
