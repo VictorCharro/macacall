@@ -39,7 +39,7 @@ import {
 } from "@/lib/noiseFilter";
 import { MicNoiseProcessor, noiseFilterSupported, processorName, type NoiseEngine } from "@/lib/micNoiseProcessor";
 import { isMicTestRunning } from "@/lib/micTest";
-import { applySavedVolumes, setDeafenedVolumes, setVolumeRoom } from "@/lib/volumes";
+import { applySavedVolumes, setDeafenedVolumes, setVolumeRoom, watchCinemaVolumes } from "@/lib/volumes";
 import { loadDevicePreferences, type DevicePreferences } from "@/lib/devicePreferences";
 
 type ActiveCall = { roomId: string; roomName: string; href: string };
@@ -409,7 +409,11 @@ function SmoothScreenShare() {
   const room = useRoomContext();
   useEffect(() => {
     setVolumeRoom(room);
-    return () => setVolumeRoom(null);
+    const stopCinemaVolumes = watchCinemaVolumes(room);
+    return () => {
+      stopCinemaVolumes();
+      setVolumeRoom(null);
+    };
   }, [room]);
   useEffect(() => {
     function apply(track: RemoteTrack, pub: RemoteTrackPublication) {

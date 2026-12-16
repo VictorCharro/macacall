@@ -40,6 +40,9 @@ function failText(code: number) {
   return code === -1 ? "não carregou a tempo" : (ERR_TEXT[code] ?? "erro desconhecido");
 }
 
+/** Volume inicial do Cinema (100% era alto demais; igual ao YouTube do Cinema). */
+const START_VOLUME = 0.2;
+
 function fmt(t: number) {
   if (!Number.isFinite(t) || t < 0) t = 0;
   const h = Math.floor(t / 3600);
@@ -72,7 +75,7 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
   const [cur, setCur] = useState(0);
   const [dur, setDur] = useState(0);
   const [seek, setSeek] = useState<number | null>(null);
-  const [volume, setVolume] = useState(1);
+  const [volume, setVolume] = useState(START_VOLUME);
   const [muted, setMuted] = useState(false);
   const [subUrl, setSubUrl] = useState<string | null>(null);
   const [audios, setAudios] = useState<AudioOpt[]>([]);
@@ -92,6 +95,12 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
       return { isHls: false, badUrl: true };
     }
   }, [streamUrl]);
+
+  // Começa em 20%. O pai remonta o player a cada stream novo (key), então
+  // cada filme/episódio começa em 20% de novo; mudou, vale só pra você.
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.volume = START_VOLUME;
+  }, []);
 
   useEffect(() => {
     setPlayer({ getTime: () => videoRef.current?.currentTime ?? 0 });
@@ -414,7 +423,13 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
             className={btn}
             title={muted ? "Ativar som" : "Silenciar (só pra você)"}
             onClick={() => {
-              if (videoRef.current) videoRef.current.muted = !muted;
+              const v = videoRef.current;
+              if (!v) return;
+              if (muted || volume === 0) {
+                // Desmutar com a barra em 0 volta pros 20% (senão seguia mudo).
+                if (v.volume === 0) v.volume = START_VOLUME;
+                v.muted = false;
+              } else v.muted = true;
             }}
           >
             {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}

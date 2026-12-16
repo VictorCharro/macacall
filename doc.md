@@ -147,6 +147,12 @@ do app** -- o resto é secundário.
   e o cinema vai pro destaque. Presença `sharing: "2"` = cinema (badge verde
   "Cinema" na lista). Só quem criou controla, pelo próprio Stremio; um
   cinema por vez (o botão some pros outros enquanto alguém passa filme).
+  Som do Cinema por janela começa em 20% (16/12, `watchCinemaVolumes` em
+  `lib/volumes.ts`): quando alguém publica a tela `cinema`, o som da tela
+  dessa pessoa vai pra 20% (`CINEMA_START_VOLUME`); mexer no volume durante
+  o Cinema fica só na memória (`cinemaVolumes`), não grava por cima do volume
+  salvo da tela normal dela; quando o Cinema para, volta pro salvo. Voz da
+  call não é tocada.
 - **Cinema integrado / Watch Party** (principal; o de cima é o fallback
   "Compartilhar janela do Stremio", pra torrent P2P local). O botão de claquete
   (`CinemaButton`) abre o `CinemaPanel` (busca -> episódio -> stream/legendas;
@@ -176,6 +182,10 @@ do app** -- o resto é secundário.
     (cliente não pode escrever nele sem API de servidor). Receptor corrige
     deriva: >1,2 s pula, 0,25-1,2 s ajusta `playbackRate` ±5%. Volume, legenda (SRT->VTT local) e faixa de áudio (hls.js /
     `audioTracks`) são só de quem assiste.
+  - **Volume começa em 20%** (16/12, pedido do dono; igual ao YouTube):
+    `START_VOLUME = 0.2` no `CinemaPlayer`. Cada stream novo remonta o
+    player, então começa em 20% de novo; mudar vale só pra você e não é
+    salvo. Desmutar com a barra em 0 volta pros 20%.
   - **Robustez do sync (dez/2026, bugs do "às vezes não funciona"):**
     - `updatedAt` é sempre do relógio LOCAL: ao receber, vira `Date.now() -
       150 ms`. Antes comparava o relógio de quem mandou com o de quem recebe,
