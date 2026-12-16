@@ -5,10 +5,11 @@ import { useIsSpeaking, useParticipants } from "@livekit/components-react";
 import type { Participant } from "livekit-client";
 import { useFastSpeaking } from "@/lib/useFastSpeaking";
 import { clearSpeaking, setSpeaking } from "@/lib/speaking";
+import { JOIN_LEAVE_EVENTS } from "@/lib/participantEvents";
 
 /** Mede quem está falando na call e publica em lib/speaking.ts. */
 export function SpeakingTracker() {
-  const participants = useParticipants();
+  const participants = useParticipants({ updateOnlyOn: JOIN_LEAVE_EVENTS });
   useEffect(() => () => clearSpeaking(), []);
   return (
     <>

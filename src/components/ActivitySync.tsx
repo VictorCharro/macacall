@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
-import { useLobby } from "@/components/LobbyProvider";
+import { useLobbyActions } from "@/components/LobbyProvider";
 import { cleanGame, desktopActivity, useShowGame } from "@/lib/activity";
 
 /** Publica no lobby o jogo que você está jogando (só no app desktop). */
 export function ActivitySync() {
-  const { setPresence } = useLobby();
+  const { setPresence } = useLobbyActions();
   const show = useShowGame();
 
   useEffect(() => {

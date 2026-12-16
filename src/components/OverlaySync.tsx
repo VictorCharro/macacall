@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useParticipants } from "@livekit/components-react";
-import { useLobby } from "@/components/LobbyProvider";
+import { useAvatarSeeds, useLobbyPeople } from "@/components/LobbyProvider";
 import { avatarUrl } from "@/lib/avatar";
 import { isSpeakingId, onSpeakingChange } from "@/lib/speaking";
 import {
@@ -11,6 +11,7 @@ import {
   onOverlaySettingsChange,
   type OverlayPerson,
 } from "@/lib/overlay";
+import { PEOPLE_EVENTS } from "@/lib/participantEvents";
 
 /**
  * Manda pro overlay do desktop quem está na call e quem está falando.
@@ -19,8 +20,9 @@ import {
  */
 export function OverlaySync() {
   const overlay = desktopOverlay();
-  const participants = useParticipants();
-  const { members, avatarSeeds } = useLobby();
+  const participants = useParticipants({ updateOnlyOn: PEOPLE_EVENTS });
+  const { members } = useLobbyPeople();
+  const avatarSeeds = useAvatarSeeds();
   const [settings, setSettings] = useState(() => loadOverlaySettings());
   const [speakingVersion, setSpeakingVersion] = useState(0);
   const lastSent = useRef("");

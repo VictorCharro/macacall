@@ -24,7 +24,7 @@ import {
 import "@livekit/components-styles";
 import { X } from "lucide-react";
 import { playSound } from "@/lib/sounds";
-import { useLobby } from "@/components/LobbyProvider";
+import { useLobbyActions } from "@/components/LobbyProvider";
 import { OverlaySync } from "@/components/OverlaySync";
 import { CinemaProvider } from "@/components/CinemaProvider";
 import { SpeakingTracker } from "@/components/SpeakingTracker";
@@ -513,7 +513,7 @@ function pingTier(ms: number) {
 
 function PingPresence() {
   const ms = usePingMs();
-  const { setPresence } = useLobby();
+  const { setPresence } = useLobbyActions();
   const lastRef = useRef<number | null>(null);
 
   useEffect(() => {

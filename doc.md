@@ -660,6 +660,45 @@ tray, ícone, auto-update). Detalhes completos em `desktop/README.md`
   do conteúdo em y=0 — a primeira tentativa deixava os botões nativos
   sobrepostos na lista de membros.
 
+## Performance da interface (16/12/2026)
+
+Revisão de fluidez sem mexer em áudio, transmissão ou desktop. Regras pra não
+desfazer:
+
+- **Lobby em contextos separados** (`LobbyProvider.tsx`): ações (funções
+  estáveis + `localIdentity`), pessoas (`members`/`connected`/`error`), chat
+  (`messages`/`unread`), canal aberto, sementes de avatar e pings. Antes era um
+  contexto só: qualquer mensagem, ping ou mute re-renderizava o app inteiro,
+  inclusive a grade da call e as 150 mensagens. Hooks: `useLobbyActions`,
+  `useLobbyPeople`, `useActiveChannel`, `useAvatarSeeds`, `usePings`;
+  `useLobby()` ainda devolve tudo (e acorda com tudo) -- **em componente que
+  re-renderiza muito, use o hook específico**. `members`, `avatarSeeds` e
+  `pings` mantêm a mesma referência quando o conteúdo não muda (`useStable`).
+- **Grade da call** (`CallInterface`, `memo`): não lê nada do lobby (o
+  `VoiceChannelView` só lê os membros quando você não está na call) e o
+  `useParticipants` passa `updateOnlyOn` (`lib/participantEvents.ts`) sem
+  `ActiveSpeakersChanged`/`ConnectionQualityChanged`, que chegam várias vezes
+  por segundo enquanto alguém fala. Mesma coisa no `SpeakingTracker`,
+  `OverlaySync`, `CinemaButton` e contador de pessoas. Se a grade passar a
+  mostrar algo de outro evento, acrescente o evento na lista.
+- **Anel de fala nos quadros** lê o store (`useIsSpeakingId`) do
+  `SpeakingTracker`, que mede o áudio de cada pessoa uma vez só. Antes cada
+  quadro tinha a própria medição (AnalyserNode + timer de 50 ms): câmera + 2
+  telas da mesma pessoa = 4 medições dela.
+- **Chat**: a lista é um `MessageList` memoizado com ações estáveis; digitar
+  na caixa não re-renderiza mais as mensagens a cada tecla.
+- **Code splitting**: Configurações, painel do Cinema, players do Cinema
+  (Stremio/YouTube) e o formulário de link do YouTube viram `next/dynamic` e
+  só baixam quando abrem. JS do app ao abrir: 928 KB -> 859 KB (255 -> 237 KB
+  gzip). O resto é quase todo `livekit-client` (~525 KB), que o lobby precisa
+  desde o início. hls.js e os filtros de ruído (WASM 14,6 MB) já eram sob
+  demanda.
+- **Deixado de fora de propósito**: `adaptiveStream` segue desligado (ver Go
+  Live: ligado, a tela vinha em 540p); `backgroundThrottling` da janela
+  principal segue o padrão do Electron (desligar faria a janela gastar mais
+  CPU minimizada durante o jogo; só vale se o overlay começar a atrasar com o
+  MacaCall minimizado).
+
 ## Bugs estruturais já resolvidos (não reintroduzir)
 
 - **PeerConnections esgotadas no lobby** (14/12/2026): com a cota do LiveKit

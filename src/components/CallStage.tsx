@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
   useLocalParticipant,
@@ -8,7 +8,6 @@ import {
   useTracks,
   useTrackToggle,
   useTrackMutedIndicator,
-  useIsSpeaking,
   VideoTrack,
 } from "@livekit/components-react";
 import {
@@ -46,7 +45,7 @@ import {
   LayoutGrid,
 } from "lucide-react";
 import { useCall } from "@/components/CallProvider";
-import { useLobby } from "@/components/LobbyProvider";
+import { useAvatarSeeds, usePings } from "@/components/LobbyProvider";
 import { SignalBars } from "@/components/PingIndicator";
 import { ContextMenuPortal } from "@/components/ContextMenuPortal";
 import { GoLivePanel } from "@/components/GoLivePanel";
@@ -57,14 +56,12 @@ import {
 } from "@/lib/screenShare";
 import { ShareMenu } from "@/components/SharePanel";
 import { CinemaButton } from "@/components/CinemaButton";
-import { CinemaPanel } from "@/components/CinemaPanel";
-import { CinemaPlayer } from "@/components/CinemaPlayer";
-import { YouTubeCinemaPlayer } from "@/components/YouTubeCinemaPlayer";
-import { YouTubeLinkModal } from "@/components/YouTubeLink";
+import dynamic from "next/dynamic";
 import { youtubeIdFromStream } from "@/lib/youtube";
 import { CinemaSlotProvider, useCinema, useCinemas } from "@/components/CinemaProvider";
 import { avatarUrl } from "@/lib/avatar";
-import { useFastSpeaking } from "@/lib/useFastSpeaking";
+import { useIsSpeakingId } from "@/lib/speaking";
+import { JOIN_LEAVE_EVENTS, STAGE_PARTICIPANT_EVENTS } from "@/lib/participantEvents";
 import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
 import {
   isOwnWatched,
@@ -74,6 +71,18 @@ import {
   setWatching,
   useIsWatching,
 } from "@/lib/watching";
+
+// Carregados só quando abrem (code splitting): Cinema, players e o painel
+// de busca não pesam no carregamento do app.
+const CinemaPanel = dynamic(() => import("@/components/CinemaPanel").then((m) => m.CinemaPanel), { ssr: false });
+const CinemaPlayer = dynamic(() => import("@/components/CinemaPlayer").then((m) => m.CinemaPlayer), { ssr: false });
+const YouTubeCinemaPlayer = dynamic(
+  () => import("@/components/YouTubeCinemaPlayer").then((m) => m.YouTubeCinemaPlayer),
+  { ssr: false },
+);
+const YouTubeLinkModal = dynamic(() => import("@/components/YouTubeLink").then((m) => m.YouTubeLinkModal), {
+  ssr: false,
+});
 
 type StageItem = {
   key: string;
@@ -88,7 +97,9 @@ type StageItem = {
 /** Chave do quadro de cada Cinema na grade. */
 const cinemaKey = (i: number) => (i === 0 ? "cinema-player" : `cinema-player-${i + 1}`);
 
-export function CallInterface({
+// memo: o AppShell re-renderiza com coisas da barra de cima; a grade só
+// precisa re-renderizar com o que é dela.
+export const CallInterface = memo(function CallInterface({
   channelName,
   compact = false,
   chatHidden = false,
@@ -123,7 +134,7 @@ export function CallInterface({
   } = useCall();
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [forceGrid, setForceGrid] = useState(false);
-  const participants = useParticipants();
+  const participants = useParticipants({ updateOnlyOn: STAGE_PARTICIPANT_EVENTS });
   // Câmera desligada continua publicada (só "mutada") -- sem esse filtro o
   // tile ficava preto em vez de voltar pro avatar.
   // onlySubscribed: false -- tela que você ainda não está assistindo não é
@@ -550,7 +561,7 @@ export function CallInterface({
       </div>
     </div>
   );
-}
+});
 
 function CallButton({
   onClick,
@@ -768,7 +779,8 @@ function Tile({
   const containerRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const { avatarSeeds, pings } = useLobby();
+  const avatarSeeds = useAvatarSeeds();
+  const pings = usePings();
   const small = (size === "thumb" || compact) && !isFullscreen;
   const watchKey = isScreenShare
     ? screenWatchKey(participant.identity, trackRef?.publication?.trackName)
@@ -792,8 +804,10 @@ function Tile({
     participant,
     source: Track.Source.Microphone,
   });
-  const serverSpeaking = useIsSpeaking(participant);
-  const isSpeaking = useFastSpeaking(participant, serverSpeaking);
+  // Lido do SpeakingTracker (que já mede o áudio de cada um uma vez só).
+  // Antes cada quadro abria a própria medição: uma pessoa com câmera e duas
+  // telas era medida 4x, cada uma com um timer de 50 ms.
+  const isSpeaking = useIsSpeakingId(participant.identity);
 
   // Only remote participants expose setVolume -- adjusting your own volume
   // makes no sense, so the tile just skips the right-click menu for it.
@@ -1288,7 +1302,7 @@ function useScreensOnly(): [boolean, (value: boolean) => void] {
  * telas), agora dentro da barra de cima do app, numa linha só.
  */
 export function CallHeaderInfo() {
-  const participants = useParticipants();
+  const participants = useParticipants({ updateOnlyOn: JOIN_LEAVE_EVENTS });
   return (
     <div className="flex min-w-0 items-center gap-2">
       <div className="flex shrink-0 items-center gap-1 rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-[11px] font-bold text-secondary">

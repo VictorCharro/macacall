@@ -121,12 +121,111 @@ type LobbyValue = {
   pings: Record<string, number>;
 };
 
-const LobbyContext = createContext<LobbyValue | null>(null);
+/*
+ * Performance (16/12): o valor do lobby fica dividido em contextos menores.
+ * Antes era um contexto só, e qualquer mudança (mensagem no chat, ping de
+ * alguém, quem mutou) re-renderizava o app inteiro -- inclusive a grade da
+ * call e a lista de 150 mensagens. Agora cada parte só acorda quem usa ela:
+ *  - ações (funções estáveis + sua identity): nunca mudam;
+ *  - canal aberto;
+ *  - chat (mensagens + não lidas);
+ *  - pessoas (membros, conectado, erro);
+ *  - sementes dos avatares e pings, que só mudam quando o conteúdo muda.
+ * `useLobby()` continua devolvendo tudo junto (e acorda com qualquer parte);
+ * prefira os hooks específicos em componente que re-renderiza muito.
+ */
+type LobbyActions = Pick<
+  LobbyValue,
+  "localIdentity" | "setActiveChannel" | "send" | "editMessage" | "deleteMessage" | "setPresence" | "rename"
+>;
+type LobbyPeople = Pick<LobbyValue, "connected" | "error" | "members">;
+type LobbyChat = Pick<LobbyValue, "messages" | "unread">;
 
-export function useLobby() {
-  const ctx = useContext(LobbyContext);
-  if (!ctx) throw new Error("useLobby must be used inside LobbyProvider");
-  return ctx;
+const ActionsContext = createContext<LobbyActions | null>(null);
+const PeopleContext = createContext<LobbyPeople | null>(null);
+const ChatContext = createContext<LobbyChat | null>(null);
+const ActiveChannelContext = createContext<string | null>(null);
+const SeedsContext = createContext<Record<string, string> | null>(null);
+const PingsContext = createContext<Record<string, number> | null>(null);
+
+function need<T>(value: T | null): T {
+  if (value === null) throw new Error("useLobby must be used inside LobbyProvider");
+  return value;
+}
+
+/** Tudo do lobby junto. Re-renderiza com qualquer mudança. */
+export function useLobby(): LobbyValue {
+  const actions = need(useContext(ActionsContext));
+  const people = need(useContext(PeopleContext));
+  const chat = need(useContext(ChatContext));
+  const activeChannel = need(useContext(ActiveChannelContext));
+  const avatarSeeds = need(useContext(SeedsContext));
+  const pings = need(useContext(PingsContext));
+  return { ...actions, ...people, ...chat, activeChannel, avatarSeeds, pings };
+}
+
+/** Funções do lobby + sua identity. Estáveis: não re-renderizam ninguém. */
+export function useLobbyActions() {
+  return need(useContext(ActionsContext));
+}
+
+/** Membros online, conectado e erro. */
+export function useLobbyPeople() {
+  return need(useContext(PeopleContext));
+}
+
+export function useActiveChannel() {
+  return need(useContext(ActiveChannelContext));
+}
+
+/** identity -> semente do avatar. Só muda quando alguém entra/sai/troca. */
+export function useAvatarSeeds() {
+  return need(useContext(SeedsContext));
+}
+
+/** identity -> ping (ms) de quem está em call. */
+export function usePings() {
+  return need(useContext(PingsContext));
+}
+
+/**
+ * Devolve o valor anterior enquanto o novo for "igual" (pelo `equal`), pra
+ * quem consome não re-renderizar à toa. setState durante o render é o padrão
+ * do React pra "derivar do anterior".
+ */
+function useStable<T>(value: T, equal: (a: T, b: T) => boolean): T {
+  const [stable, setStable] = useState(value);
+  if (stable !== value && !equal(stable, value)) {
+    setStable(value);
+    return value;
+  }
+  return stable;
+}
+
+function sameRecord<V>(a: Record<string, V>, b: Record<string, V>) {
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => Object.is(a[k], b[k]));
+}
+
+function sameMember(a: Member, b: Member) {
+  return (
+    a.identity === b.identity &&
+    a.name === b.name &&
+    a.isLocal === b.isLocal &&
+    a.voice === b.voice &&
+    a.sharing === b.sharing &&
+    a.cinema === b.cinema &&
+    a.micMuted === b.micMuted &&
+    a.deafened === b.deafened &&
+    a.avatar === b.avatar &&
+    a.ping === b.ping &&
+    a.game === b.game
+  );
+}
+
+function sameMembers(a: Member[], b: Member[]) {
+  return a.length === b.length && a.every((m, i) => sameMember(m, b[i]));
 }
 
 const CHAT_TOPIC = "mc-chat";
@@ -530,13 +629,15 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
     };
   }, [room, receive, bump, localIdentity]);
 
-  const members = useMemo(() => {
+  const freshMembers = useMemo(() => {
     void version;
     if (room.state !== ConnectionState.Connected) return [];
     return [room.localParticipant, ...room.remoteParticipants.values()]
       .map(toMember)
       .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   }, [room, version]);
+  // Mesmo conteúdo = mesma lista (bump sem mudança visível não acorda ninguém).
+  const members = useStable(freshMembers, sameMembers);
 
   const setActiveChannel = useCallback((slug: string) => {
     activeChannelRef.current = slug;
@@ -683,54 +784,41 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
     [room, bump],
   );
 
-  const avatarSeeds = useMemo(() => {
+  const freshSeeds = useMemo(() => {
     const seeds: Record<string, string> = { [localIdentity]: sessionAvatarSeed };
     for (const m of members) seeds[m.identity] = m.avatar;
     return seeds;
   }, [members, localIdentity]);
+  const avatarSeeds = useStable(freshSeeds, sameRecord);
 
-  const pings = useMemo(() => {
+  const freshPings = useMemo(() => {
     const map: Record<string, number> = {};
     for (const m of members) if (m.voice && m.ping !== null) map[m.identity] = m.ping;
     return map;
   }, [members]);
+  const pings = useStable(freshPings, sameRecord);
 
-  const value = useMemo<LobbyValue>(
-    () => ({
-      connected,
-      error,
-      localIdentity,
-      members,
-      messages,
-      unread,
-      activeChannel,
-      setActiveChannel,
-      send,
-      editMessage,
-      deleteMessage,
-      setPresence,
-      rename,
-      avatarSeeds,
-      pings,
-    }),
-    [
-      avatarSeeds,
-      pings,
-      connected,
-      error,
-      localIdentity,
-      members,
-      messages,
-      unread,
-      activeChannel,
-      setActiveChannel,
-      send,
-      editMessage,
-      deleteMessage,
-      setPresence,
-      rename,
-    ],
+  const actions = useMemo<LobbyActions>(
+    () => ({ localIdentity, setActiveChannel, send, editMessage, deleteMessage, setPresence, rename }),
+    [localIdentity, setActiveChannel, send, editMessage, deleteMessage, setPresence, rename],
   );
+  const people = useMemo<LobbyPeople>(
+    () => ({ connected, error, members }),
+    [connected, error, members],
+  );
+  const chat = useMemo<LobbyChat>(() => ({ messages, unread }), [messages, unread]);
 
-  return <LobbyContext.Provider value={value}>{children}</LobbyContext.Provider>;
+  return (
+    <ActionsContext.Provider value={actions}>
+      <PeopleContext.Provider value={people}>
+        <ChatContext.Provider value={chat}>
+          <ActiveChannelContext.Provider value={activeChannel}>
+            <SeedsContext.Provider value={avatarSeeds}>
+              <PingsContext.Provider value={pings}>{children}</PingsContext.Provider>
+            </SeedsContext.Provider>
+          </ActiveChannelContext.Provider>
+        </ChatContext.Provider>
+      </PeopleContext.Provider>
+    </ActionsContext.Provider>
+  );
 }

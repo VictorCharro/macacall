@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { useLocalParticipant } from "@livekit/components-react";
@@ -30,14 +30,18 @@ import {
 import { CallProvider, useCall } from "@/components/CallProvider";
 import {
   LobbyProvider,
+  useActiveChannel,
+  useAvatarSeeds,
   useLobby,
+  useLobbyActions,
+  useLobbyPeople,
   MESSAGE_MAX,
   type ChatMessage,
   type ChatReply,
   type Member,
 } from "@/components/LobbyProvider";
 import { CallHeaderInfo, CallInterface, ScreensOnlyButton } from "@/components/CallStage";
-import { SettingsModal } from "@/components/SettingsModal";
+import dynamic from "next/dynamic";
 import { ShortcutHandler } from "@/components/ShortcutHandler";
 import { MuteSounds } from "@/components/MuteSounds";
 import { useMemberVolumeMenu } from "@/components/MemberVolumeMenu";
@@ -64,6 +68,11 @@ import {
   VOICE_CHANNELS,
   cleanDisplayName,
 } from "@/lib/rooms";
+
+// Configurações só carregam quando abrem (code splitting).
+const SettingsModal = dynamic(() => import("@/components/SettingsModal").then((m) => m.SettingsModal), {
+  ssr: false,
+});
 
 /**
  * O app inteiro: um servidor só, estilo Discord, sem conta e sem banco.
@@ -146,7 +155,8 @@ function isVoice(slug: string) {
 }
 
 function AppShell() {
-  const { activeChannel, setActiveChannel } = useLobby();
+  const activeChannel = useActiveChannel();
+  const { setActiveChannel } = useLobbyActions();
   const { connected, activeCall } = useCall();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(true);
@@ -249,7 +259,7 @@ function AppShell() {
 /** Conta pros outros (atributos no lobby) em que canal de voz você está. */
 function PresenceSync() {
   const { activeCall, connected, micEnabled, deafened } = useCall();
-  const { setPresence } = useLobby();
+  const { setPresence } = useLobbyActions();
   useEffect(() => {
     setPresence({
       voice: connected && activeCall ? activeCall.roomId : "",
@@ -264,7 +274,7 @@ function PresenceSync() {
 /** Só existe dentro da call (precisa do contexto do LiveKit). */
 function SharePresenceSync() {
   const { isScreenShareEnabled, localParticipant } = useLocalParticipant();
-  const { setPresence } = useLobby();
+  const { setPresence } = useLobbyActions();
   // "2" = cinema (filme), "1" = tela comum.
   const cinema = isScreenShareEnabled && isCinemaName(primaryScreenPub(localParticipant)?.trackName);
   useEffect(() => {
@@ -283,7 +293,7 @@ function Avatar({
   /** Acende o anel verde quando a pessoa fala (só quem está na mesma call). */
   ring?: boolean;
 }) {
-  const { avatarSeeds } = useLobby();
+  const avatarSeeds = useAvatarSeeds();
   const speaking = useIsSpeakingId(identity);
   return (
     <Image
@@ -446,7 +456,7 @@ function SectionTitle({
 
 function VoiceConnectedBar() {
   const { activeCall, connected, error, leaveCall, reconnecting } = useCall();
-  const { setActiveChannel } = useLobby();
+  const { setActiveChannel } = useLobbyActions();
   if (!activeCall && !error) return null;
   return (
     <>
@@ -492,13 +502,8 @@ function VoiceConnectedBar() {
 }
 
 function UserPanel() {
-  const {
-    localIdentity,
-    rename,
-    connected: lobbyConnected,
-    error: lobbyError,
-    members,
-  } = useLobby();
+  const { localIdentity, rename } = useLobbyActions();
+  const { connected: lobbyConnected, error: lobbyError, members } = useLobbyPeople();
   const myGame = members.find((m) => m.isLocal)?.game ?? null;
   const { micEnabled, deafened, toggleMic, toggleDeafen } = useCall();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -650,7 +655,7 @@ function IconButton({
 }
 
 function MemberList() {
-  const { members, error } = useLobby();
+  const { members, error } = useLobbyPeople();
   const inCall = members.filter((m) => m.voice);
   const idle = members.filter((m) => !m.voice);
   return (
@@ -730,11 +735,11 @@ function MemberRow({ member: m }: { member: Member }) {
 }
 
 function VoiceChannelView({ slug, name }: { slug: string; name: string }) {
-  const { activeCall, connected, error, joinCall, reconnecting } = useCall();
-  const { members } = useLobby();
+  const { activeCall, connected } = useCall();
   const here = activeCall?.roomId === slug;
-  const inside = members.filter((m) => m.voice === slug);
 
+  // Dentro da call não lê os membros do lobby: senão cada ping/mute de
+  // alguém re-renderizava a grade inteira.
   if (here && connected) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -742,6 +747,14 @@ function VoiceChannelView({ slug, name }: { slug: string; name: string }) {
       </div>
     );
   }
+  return <VoiceChannelIdle slug={slug} name={name} />;
+}
+
+function VoiceChannelIdle({ slug, name }: { slug: string; name: string }) {
+  const { activeCall, error, joinCall, reconnecting } = useCall();
+  const { members } = useLobbyPeople();
+  const here = activeCall?.roomId === slug;
+  const inside = members.filter((m) => m.voice === slug);
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-stage p-6 text-center">
@@ -1018,6 +1031,29 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
     if (text.trim() !== m.text) editMessage(slug, m.id, text);
   }
 
+  // A lista de mensagens é memoizada (MessageList): digitar na caixa mexe no
+  // `draft` a cada tecla e antes re-renderizava as até 150 mensagens junto.
+  // As ações chegam por um objeto estável que chama a versão mais recente.
+  const latestActions = useRef({ startReply, jumpTo, saveEdit, slug, deleteMessage });
+  useLayoutEffect(() => {
+    latestActions.current = { startReply, jumpTo, saveEdit, slug, deleteMessage };
+  });
+  const rowActions = useMemo<RowActions>(
+    () => ({
+      reply: (m) => latestActions.current.startReply(m),
+      edit: (m) => setEditingId(m.id),
+      remove: (m, skipConfirm) => {
+        const a = latestActions.current;
+        if (skipConfirm) a.deleteMessage(a.slug, m.id);
+        else setToDelete(m);
+      },
+      saveEdit: (m, text) => latestActions.current.saveEdit(m, text),
+      cancelEdit: () => setEditingId(null),
+      jump: (id) => latestActions.current.jumpTo(id),
+    }),
+    [],
+  );
+
   return (
     <div
       className="relative flex min-h-0 flex-1 flex-col"
@@ -1065,28 +1101,14 @@ function TextChannel({ slug, name }: { slug: string; name: string }) {
             </p>
           </div>
         ) : (
-          list.map((m, i) => (
-            <MessageRow
-              key={m.id}
-              msg={m}
-              prev={list[i - 1]}
-              own={m.from === localIdentity}
-              original={m.replyTo ? byId.get(m.replyTo.id) : undefined}
-              editing={editingId === m.id}
-              highlighted={highlight === m.id}
-              mentioned={mentionsMe(m, localIdentity)}
-              onReply={() => startReply(m)}
-              onEdit={() => {
-                setEditingId(m.id);
-              }}
-              onDelete={(skipConfirm) =>
-                skipConfirm ? deleteMessage(slug, m.id) : setToDelete(m)
-              }
-              onSaveEdit={(text) => saveEdit(m, text)}
-              onCancelEdit={() => setEditingId(null)}
-              onJump={jumpTo}
-            />
-          ))
+          <MessageList
+            list={list}
+            byId={byId}
+            localIdentity={localIdentity}
+            editingId={editingId}
+            highlight={highlight}
+            actions={rowActions}
+          />
         )}
         </div>
       </div>
@@ -1320,6 +1342,50 @@ function DeleteMessageDialog({
     document.body,
   );
 }
+
+type RowActions = {
+  reply: (m: ChatMessage) => void;
+  edit: (m: ChatMessage) => void;
+  remove: (m: ChatMessage, skipConfirm: boolean) => void;
+  saveEdit: (m: ChatMessage, text: string) => void;
+  cancelEdit: () => void;
+  jump: (id: string) => void;
+};
+
+const MessageList = memo(function MessageList({
+  list,
+  byId,
+  localIdentity,
+  editingId,
+  highlight,
+  actions,
+}: {
+  list: ChatMessage[];
+  byId: Map<string, ChatMessage>;
+  localIdentity: string;
+  editingId: string | null;
+  highlight: string | null;
+  actions: RowActions;
+}) {
+  return list.map((m, i) => (
+    <MessageRow
+      key={m.id}
+      msg={m}
+      prev={list[i - 1]}
+      own={m.from === localIdentity}
+      original={m.replyTo ? byId.get(m.replyTo.id) : undefined}
+      editing={editingId === m.id}
+      highlighted={highlight === m.id}
+      mentioned={mentionsMe(m, localIdentity)}
+      onReply={() => actions.reply(m)}
+      onEdit={() => actions.edit(m)}
+      onDelete={(skipConfirm) => actions.remove(m, skipConfirm)}
+      onSaveEdit={(text) => actions.saveEdit(m, text)}
+      onCancelEdit={actions.cancelEdit}
+      onJump={actions.jump}
+    />
+  ));
+});
 
 function MessageRow({
   msg,

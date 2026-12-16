@@ -4,10 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { useLocalParticipant, useParticipants } from "@livekit/components-react";
 import { ParticipantEvent, Track } from "livekit-client";
 import { Clapperboard, MonitorPlay, X } from "lucide-react";
-import { CinemaPanel } from "@/components/CinemaPanel";
-import { YouTubeLinkForm } from "@/components/YouTubeLink";
+import dynamic from "next/dynamic";
 import { CinemaSlotProvider, useCinemas } from "@/components/CinemaProvider";
 import { isCinemaName, primaryScreenPub, startCinema, stopAllScreens } from "@/lib/screenShare";
+import { PUBLICATION_EVENTS } from "@/lib/participantEvents";
+
+// Só carregam quando o menu/painel abre (code splitting).
+const CinemaPanel = dynamic(() => import("@/components/CinemaPanel").then((m) => m.CinemaPanel), { ssr: false });
+const YouTubeLinkForm = dynamic(() => import("@/components/YouTubeLink").then((m) => m.YouTubeLinkForm), {
+  ssr: false,
+});
 
 /**
  * Botão "Cine" na barra da call. Principal: Cinema integrado (escolhe
@@ -21,7 +27,7 @@ import { isCinemaName, primaryScreenPub, startCinema, stopAllScreens } from "@/l
  */
 export function CinemaButton() {
   const { localParticipant: lp } = useLocalParticipant();
-  const participants = useParticipants();
+  const participants = useParticipants({ updateOnlyOn: PUBLICATION_EVENTS });
   const cinemas = useCinemas();
   // Qual Cinema o menu está mexendo (escolhido ao abrir: o primeiro livre).
   const [slot, setSlot] = useState(0);

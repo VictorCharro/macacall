@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useLobby } from "@/components/LobbyProvider";
+import { useLobbyPeople } from "@/components/LobbyProvider";
 import { useCall } from "@/components/CallProvider";
 import { avatarUrl } from "@/lib/avatar";
 import { VOICE_CHANNELS } from "@/lib/rooms";
@@ -65,7 +65,7 @@ export function useJoinToastEnabled() {
 }
 
 export function JoinNotifier() {
-  const { members, connected } = useLobby();
+  const { members, connected } = useLobbyPeople();
   const { activeCall, joinCall } = useCall();
   const enabled = useJoinToastEnabled();
   const prevRef = useRef<Map<string, string | null> | null>(null);
