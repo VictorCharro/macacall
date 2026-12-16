@@ -166,7 +166,15 @@ do app** -- o resto é secundário.
     `catalog/{type}/{id}/search=`, episódios em `meta/series`, streams em
     `stream/{type}/{id}` e legendas em `subtitles/{type}/{id}` de todos os
     addons que declaram o recurso (`idPrefixes` só vale pra ids, **não** pra
-    catálogo -- bug já corrigido). Só stream `http(s)` toca (`.m3u8` via
+    catálogo -- bug já corrigido). **Busca do catálogo (16/12):** todos os addons ao
+    mesmo tempo, com resultado parcial (`onUpdate`) -- o primeiro que responde
+    já aparece; cada addon tem prazo de 12 s (`CATALOG_DEADLINE_MS`, manifest +
+    catálogo, direto + proxy) e quem passa conta como falha ("Sem resposta
+    de: X") em vez de prender a tela em "Buscando..." (antes esperava o mais
+    lento, até 30 s direto + 40 s proxy). Resultado em cache na memória por
+    URL; manifests guardados no localStorage por 1 dia
+    (`macacall-stremio-manifests-v1`, atualizados por trás) e hosts que
+    precisam de proxy também (`macacall-stremio-proxy-hosts-v1`). Debounce 300 ms. Só stream `http(s)` toca (`.m3u8` via
     `hls.js`); `infoHash` (torrent) aparece só como aviso; `proxyHeaders` é
     descartado (o `<video>` não manda cabeçalho). `http://` puro é bloqueado
     pelo navegador numa página https (UI marca).

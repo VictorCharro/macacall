@@ -194,8 +194,28 @@ class HttpError extends Error {
   }
 }
 
-// Hosts que já falharam direto (CORS/rede): vão direto pro proxy.
-const viaProxy = new Set<string>();
+// Hosts que já falharam direto (CORS/rede): vão direto pro proxy. Fica salvo
+// no localStorage pra não perder a tentativa direta (que falha) a cada vez que
+// o app abre.
+const PROXY_KEY = "macacall-stremio-proxy-hosts-v1";
+const viaProxy = new Set<string>(readJson<string[]>(PROXY_KEY) ?? []);
+
+function readJson<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // sem localStorage: vale só agora
+  }
+}
 
 const DIRECT_TIMEOUT_MS = 30_000;
 const PROXY_TIMEOUT_MS = 40_000;
@@ -218,6 +238,7 @@ async function request(url: string, signal?: AbortSignal): Promise<Response> {
         throw e;
       }
       viaProxy.add(host);
+      writeJson(PROXY_KEY, [...viaProxy]);
     }
   }
   const res = await fetch(`/api/stremio-proxy?url=${encodeURIComponent(url)}`, {
@@ -235,18 +256,47 @@ export async function fetchText(url: string, signal?: AbortSignal): Promise<stri
   return (await request(url, signal)).text();
 }
 
+/* Manifests: guardados no localStorage (até 1 dia) pra busca não esperar uma
+ * ida e volta a mais a cada vez que o app abre. O guardado é usado na hora e
+ * atualizado por trás. */
+const MANIFEST_KEY = "macacall-stremio-manifests-v1";
+const MANIFEST_TTL_MS = 24 * 60 * 60 * 1000;
+type StoredManifests = Record<string, { at: number; m: AddonManifest }>;
+
 const manifests = new Map<string, Promise<AddonManifest>>();
+
+function validManifest(m: AddonManifest | null | undefined): m is AddonManifest {
+  return Boolean(m) && typeof m!.name === "string" && Array.isArray(m!.resources);
+}
+
+function fetchManifest(url: string): Promise<AddonManifest> {
+  return fetchJson<AddonManifest>(url).then((m) => {
+    if (!validManifest(m)) throw new Error("Isso não é um addon do Stremio");
+    const stored = readJson<StoredManifests>(MANIFEST_KEY) ?? {};
+    for (const k of Object.keys(stored)) {
+      if (Date.now() - stored[k].at > MANIFEST_TTL_MS) delete stored[k];
+    }
+    stored[url] = { at: Date.now(), m };
+    writeJson(MANIFEST_KEY, stored);
+    return m;
+  });
+}
 
 export function getManifest(addon: AddonRef): Promise<AddonManifest> {
   let p = manifests.get(addon.url);
   if (!p) {
-    p = fetchJson<AddonManifest>(addon.url).then((m) => {
-      if (!m || typeof m.name !== "string" || !Array.isArray(m.resources)) {
-        throw new Error("Isso não é um addon do Stremio");
-      }
-      return m;
-    });
-    p.catch(() => manifests.delete(addon.url));
+    const stored = readJson<StoredManifests>(MANIFEST_KEY)?.[addon.url];
+    if (stored && validManifest(stored.m) && Date.now() - stored.at < MANIFEST_TTL_MS) {
+      p = Promise.resolve(stored.m);
+      // Atualiza por trás; se der certo, a próxima chamada já pega o novo.
+      fetchManifest(addon.url).then(
+        (m) => manifests.set(addon.url, Promise.resolve(m)),
+        () => {},
+      );
+    } else {
+      p = fetchManifest(addon.url);
+      p.catch(() => manifests.delete(addon.url));
+    }
     manifests.set(addon.url, p);
   }
   return p;
@@ -366,34 +416,110 @@ function browsable(c: CatalogDef) {
   return !c.extra?.some((e) => e.isRequired) && !c.extraRequired?.length;
 }
 
-/** Busca (ou, sem texto, lista os populares) nos catálogos dos addons. */
+/** Quanto a busca espera cada addon (manifest + catálogo, direto + proxy). */
+const CATALOG_DEADLINE_MS = 12_000;
+const catalogCache = new Map<string, StremioItem[]>();
+const CATALOG_CACHE_MAX = 60;
+
+/** Espera `p` até `ms` (ou até cancelar), sem cancelar `p` em si. */
+function waitAtMost<T>(p: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = (reason: unknown) => {
+      clearTimeout(t);
+      signal?.removeEventListener("abort", onAbort);
+      reject(reason);
+    };
+    const onAbort = () => stop(signal!.reason);
+    const t = setTimeout(() => stop(new DOMException("demorou demais", "TimeoutError")), ms);
+    if (signal?.aborted) return onAbort();
+    signal?.addEventListener("abort", onAbort);
+    p.then((v) => {
+      clearTimeout(t);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(v);
+    }, stop);
+  });
+}
+
+export type CatalogProgress = {
+  items: StremioItem[];
+  /** Addons com catálogo que ainda não responderam. */
+  pending: number;
+  /** Addons que falharam ou passaram do tempo. */
+  failed: string[];
+};
+
+/**
+ * Busca (ou, sem texto, lista os populares) nos catálogos dos addons, todos
+ * ao mesmo tempo. `onUpdate` mostra o que já chegou sem esperar o mais lento,
+ * e cada addon tem prazo (`CATALOG_DEADLINE_MS`): quem passar dele conta como
+ * falha em vez de prender a busca. Resultados ficam em cache na memória.
+ */
 export async function searchCatalog(
   type: StremioType,
   query: string,
   signal?: AbortSignal,
-): Promise<StremioItem[]> {
+  onUpdate?: (p: CatalogProgress) => void,
+): Promise<CatalogProgress> {
   const q = query.trim();
-  const lists = await Promise.allSettled(
-    loadAddons().map(async (addon) => {
-      const manifest = await getManifest(addon);
-      if (!supports(manifest, "catalog", type, "")) return [] as StremioItem[];
-      const catalogs = (manifest.catalogs ?? []).filter(
-        (c) => c.type === type && (q ? searchable(c) : browsable(c)),
-      );
-      const catalog = catalogs[0];
-      if (!catalog) return [];
-      const path = q
-        ? `catalog/${type}/${encodeURIComponent(catalog.id)}/search=${encodeURIComponent(q)}.json`
-        : `catalog/${type}/${encodeURIComponent(catalog.id)}.json`;
-      const data = await fetchJson<{ metas?: RawMeta[] }>(`${baseUrl(addon)}/${path}`, signal);
-      return (data.metas ?? []).map((m) => toItem(m, type)).filter((i): i is StremioItem => i !== null);
+  const addons = loadAddons();
+  const lists: StremioItem[][] = addons.map(() => []);
+  // undefined = esperando; null = não tem catálogo; string = falhou.
+  const state: (undefined | null | true | string)[] = addons.map(() => undefined);
+
+  const snapshot = (): CatalogProgress => {
+    const seen = new Set<string>();
+    return {
+      items: lists.flat().filter((i) => (seen.has(i.imdbId) ? false : (seen.add(i.imdbId), true))),
+      pending: state.filter((x) => x === undefined).length,
+      failed: addons.filter((_, i) => typeof state[i] === "string").map((a) => a.name),
+    };
+  };
+  const emit = () => {
+    if (!signal?.aborted) onUpdate?.(snapshot());
+  };
+
+  await Promise.all(
+    addons.map(async (addon, i) => {
+      const deadline = withTimeout(signal, CATALOG_DEADLINE_MS);
+      try {
+        // O manifest é compartilhado (cache), então não é cancelado: só paramos de esperar.
+        const manifest = await waitAtMost(getManifest(addon), CATALOG_DEADLINE_MS, signal);
+        if (!supports(manifest, "catalog", type, "")) {
+          state[i] = null;
+          return;
+        }
+        const catalog = (manifest.catalogs ?? []).find(
+          (c) => c.type === type && (q ? searchable(c) : browsable(c)),
+        );
+        if (!catalog) {
+          state[i] = null;
+          return;
+        }
+        const path = q
+          ? `catalog/${type}/${encodeURIComponent(catalog.id)}/search=${encodeURIComponent(q)}.json`
+          : `catalog/${type}/${encodeURIComponent(catalog.id)}.json`;
+        const url = `${baseUrl(addon)}/${path}`;
+        let items = catalogCache.get(url);
+        if (!items) {
+          const data = await fetchJson<{ metas?: RawMeta[] }>(url, deadline);
+          items = (data.metas ?? []).map((m) => toItem(m, type)).filter((x): x is StremioItem => x !== null);
+          catalogCache.set(url, items);
+          if (catalogCache.size > CATALOG_CACHE_MAX) {
+            catalogCache.delete(catalogCache.keys().next().value as string);
+          }
+        }
+        lists[i] = items;
+        state[i] = true;
+      } catch (e) {
+        state[i] = errText(e);
+      } finally {
+        emit();
+      }
     }),
   );
   signal?.throwIfAborted();
-  const seen = new Set<string>();
-  return lists
-    .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
-    .filter((i) => (seen.has(i.imdbId) ? false : (seen.add(i.imdbId), true)));
+  return snapshot();
 }
 
 /** Metadados completos; pra série, a lista de episódios. */

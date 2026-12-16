@@ -17,6 +17,7 @@ import {
   searchCatalog,
   useAddons,
   type AddonReport,
+  type CatalogProgress,
   type StremioEpisode,
   type StremioItem,
   type StremioType,
@@ -149,23 +150,34 @@ function Browse({ onPick }: { onPick: (item: StremioItem) => void }) {
   const [type, setType] = useState<StremioType>("movie");
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
-  const [res, setRes] = useState<{ key: string; items: StremioItem[] | null }>({ key: "", items: null });
+  const [res, setRes] = useState<{ key: string; p: CatalogProgress | null; error: boolean }>({
+    key: "",
+    p: null,
+    error: false,
+  });
   const key = `${type}|${debounced}|${addons.map((a) => a.url).join(",")}`;
-  const loading = res.key !== key;
-  const items = loading ? null : res.items;
-  const error = !loading && res.items === null;
+  const current = res.key === key ? res : null;
+  const progress = current?.p ?? null;
+  const items = progress?.items ?? [];
+  const searching = !current || (progress?.pending ?? 1) > 0;
+  const error = Boolean(current?.error) && items.length === 0;
 
   useEffect(() => {
-    const id = setTimeout(() => setDebounced(query), 400);
+    const id = setTimeout(() => setDebounced(query), 300);
     return () => clearTimeout(id);
   }, [query]);
 
   useEffect(() => {
     const ctl = new AbortController();
-    searchCatalog(type, debounced, ctl.signal)
-      .then((items) => setRes({ key, items }))
+    const update = (p: CatalogProgress) => setRes({ key, p, error: false });
+    searchCatalog(type, debounced, ctl.signal, update)
+      .then((p) => {
+        // Todos os addons com catálogo falharam: mostra o erro em vez de "Nada encontrado".
+        const anyOk = p.items.length > 0 || p.failed.length === 0;
+        setRes({ key, p, error: !anyOk });
+      })
       .catch(() => {
-        if (!ctl.signal.aborted) setRes({ key, items: null });
+        if (!ctl.signal.aborted) setRes({ key, p: null, error: true });
       });
     return () => ctl.abort();
   }, [type, debounced, key]);
@@ -200,31 +212,44 @@ function Browse({ onPick }: { onPick: (item: StremioItem) => void }) {
       </div>
       {error ? (
         <p className="text-sm text-danger">Não deu pra buscar. Confira os addons e tente de novo.</p>
-      ) : !items ? (
-        <Spinner label="Buscando..." />
       ) : items.length === 0 ? (
-        <p className="text-sm text-muted">Nada encontrado.</p>
+        searching ? (
+          <Spinner label="Buscando..." />
+        ) : (
+          <p className="text-sm text-muted">Nada encontrado.</p>
+        )
       ) : (
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5">
-          {items.map((i) => (
-            <button
-              key={i.imdbId}
-              type="button"
-              onClick={() => onPick(i)}
-              className="group text-left"
-              title={i.name}
-            >
-              <div className="aspect-[2/3] overflow-hidden rounded-lg bg-card-3 ring-primary transition group-hover:ring-2">
-                {i.poster && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={i.poster} alt="" loading="lazy" className="h-full w-full object-cover" />
-                )}
-              </div>
-              <p className="mt-1 truncate text-xs font-semibold text-foreground">{i.name}</p>
-              {i.year && <p className="text-[11px] text-muted">{i.year}</p>}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5">
+            {items.map((i) => (
+              <button
+                key={i.imdbId}
+                type="button"
+                onClick={() => onPick(i)}
+                className="group text-left"
+                title={i.name}
+              >
+                <div className="aspect-[2/3] overflow-hidden rounded-lg bg-card-3 ring-primary transition group-hover:ring-2">
+                  {i.poster && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={i.poster} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  )}
+                </div>
+                <p className="mt-1 truncate text-xs font-semibold text-foreground">{i.name}</p>
+                {i.year && <p className="text-[11px] text-muted">{i.year}</p>}
+              </button>
+            ))}
+          </div>
+          {searching ? (
+            <p className="mt-3 flex items-center gap-2 text-xs text-muted">
+              <Loader2 className="h-3 w-3 animate-spin" /> Buscando em mais addons...
+            </p>
+          ) : (
+            progress && progress.failed.length > 0 && (
+              <p className="mt-3 text-xs text-muted">Sem resposta de: {progress.failed.join(", ")}.</p>
+            )
+          )}
+        </>
       )}
     </>
   );
