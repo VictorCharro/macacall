@@ -16,6 +16,18 @@ const fs = require("fs");
 const { execFile, spawn } = require("child_process");
 const { autoUpdater } = require("electron-updater");
 
+// H264 pela placa de vídeo na transmissão de tela. O LiveKit negocia H264
+// "constrained baseline" (profile-level-id 42e01f) e, no Windows, o Chromium
+// só oferece o encoder de hardware (Media Foundation: AMF na AMD, QSV na
+// Intel) pra esse perfil com a feature PlatformH264CbpEncoding ligada --
+// desligada por padrão só no Windows. Sem ela o WebRTC cai no OpenH264
+// (processador): 1080p a ~14 fps. O 1.1.12 tentou "MediaFoundationH264CbpEncoding",
+// nome antigo que o Chromium 150 (Electron 43) não conhece mais, por isso
+// nada mudou. Camadas abaixo de 360p continuam no OpenH264 (regra do Chromium,
+// qualidade melhor em baixa resolução) e placas NVIDIA o Chromium pula nesse
+// perfil (crbug.com/1088650), então pra elas segue igual a hoje.
+app.commandLine.appendSwitch("enable-features", "PlatformH264CbpEncoding");
+
 const APP_URL = "https://macacall.vercel.app";
 const ICON_PATH = path.join(__dirname, "icon.ico");
 

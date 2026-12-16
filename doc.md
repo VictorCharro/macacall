@@ -374,14 +374,22 @@ do app** -- o resto é secundário.
     quadro) e o dynacast desligava a camada cheia de quem transmite. Achado
     em 13/12: painel do Macaco mostrava 960×540 sem nenhum limite, upload
     de 348 Mbps.
-  - **H264 pela placa de vídeo: ainda não resolvido.** No PC do Macaco o
-    codificador é OpenH264 (processador). Tentamos a feature
-    `MediaFoundationH264CbpEncoding` no 1.1.12: continuou OpenH264 e a tela
-    caiu pra 360p/0,2 Mbps ("limitado pela internet"), então foi revertido no
-    1.1.13. Suspeita: o Chromium não usa encoder de hardware H264 com
-    simulcast. Não mexer sem testar com ele (regra: não piorar a qualidade).
-    O painel de detalhes da própria tela mostra codec, se é placa de vídeo
-    ou processador (`powerEfficientEncoder`) e o `encoderImplementation`.
+  - **H264 pela placa de vídeo** (`desktop/main.js`, 16/12): o LiveKit
+    negocia H264 constrained baseline (42e01f) e o Chromium no Windows só
+    usa o encoder de hardware (Media Foundation) pra esse perfil com a
+    feature `PlatformH264CbpEncoding` (desligada por padrão só no Windows).
+    Sem ela caía no OpenH264 (processador): 1080p a 14 fps na RX 6600 do
+    Macaco. O 1.1.12 tentou `MediaFoundationH264CbpEncoding`, nome antigo
+    que o Chromium 150 (Electron 43) ignora -- por isso não mudou nada (a
+    queda pra 360p naquele teste não veio da flag, que nem pegou). Camadas
+    de simulcast abaixo de 360p seguem no OpenH264 (regra do Chromium) e
+    NVIDIA é pulada pelo Chromium nesse perfil (crbug.com/1088650). Se o
+    nome da feature mudar de novo numa atualização do Electron, conferir em
+    `third_party/blink/renderer/platform/peerconnection/webrtc_util.cc` da
+    versão do Chromium. O painel de detalhes da própria tela mostra codec,
+    se é placa de vídeo ou processador (`powerEfficientEncoder`) e o
+    `encoderImplementation` (esperado: algo com "MediaFoundation" no lugar
+    de "OpenH264").
   - **Buffer na transmissão**: `SmoothScreenShare` põe `jitterBufferTarget`
     = 200 ms nos receivers de tela e áudio da tela (voz fica sem atraso).
   - Tela cheia: cursor, nome e controles somem depois de 2s parado.
