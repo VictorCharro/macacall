@@ -2,8 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ArrowLeft, Clapperboard, Loader2, Plus, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Clapperboard, History, Loader2, Play, Plus, Search, SkipForward, Trash2, X } from "lucide-react";
 import { useCinema } from "@/components/CinemaProvider";
+import { roomTime } from "@/hooks/useCinemaSync";
+import {
+  canResume,
+  fmtTime,
+  forgetWatch,
+  streamFailed,
+  useRecentWatches,
+  type RecentWatch,
+} from "@/lib/cinemaRecent";
+import { youtubeIdFromStream } from "@/lib/youtube";
 import {
   addAddon,
   getMeta,
@@ -28,15 +38,44 @@ import {
 type Step =
   | { k: "browse" }
   | { k: "episodes"; item: StremioItem; episodes: StremioEpisode[] | null }
-  | { k: "streams"; item: StremioItem; episode?: StremioEpisode };
+  /** `resumeAt`: oferece começar desse ponto (segundos). */
+  | { k: "streams"; item: StremioItem; episode?: StremioEpisode; resumeAt?: number };
 
 const MAX_SUBS = 12;
 
-/** Modal de escolha do cinema integrado: buscar, escolher stream/legendas, addons. */
-export function CinemaPanel({ onClose }: { onClose: () => void }) {
+const recentItem = (r: { type: StremioType; imdbId: string; name: string; poster?: string }): StremioItem => ({
+  id: r.imdbId,
+  type: r.type,
+  imdbId: r.imdbId,
+  name: r.name,
+  poster: r.poster,
+});
+
+const episodeOf = (imdbId: string, season: number, episode: number, id?: string): StremioEpisode => ({
+  id: id || `${imdbId}:${season}:${episode}`,
+  season,
+  episode,
+  title: "",
+});
+
+/**
+ * Modal de escolha do cinema integrado: buscar, escolher stream/legendas, addons.
+ * `initial="current"`: abre direto nos streams do que está passando (link não
+ * pegou: troca sem buscar tudo de novo, e continua do mesmo ponto).
+ */
+export function CinemaPanel({ onClose, initial }: { onClose: () => void; initial?: "current" }) {
   const { state, canControl, start } = useCinema();
   const [tab, setTab] = useState<"watch" | "addons">("watch");
-  const [step, setStep] = useState<Step>({ k: "browse" });
+  const [step, setStep] = useState<Step>(() => {
+    const s = state;
+    if (initial !== "current" || !s?.active || !s.imdbId || youtubeIdFromStream(s.streamUrl)) return { k: "browse" };
+    const item = recentItem({ type: s.mediaType, imdbId: s.imdbId, name: s.title, poster: s.poster });
+    const episode =
+      s.mediaType === "series" && s.season !== undefined && s.episode !== undefined
+        ? episodeOf(s.imdbId, s.season, s.episode, s.episodeId)
+        : undefined;
+    return { k: "streams", item, episode, resumeAt: roomTime(s) };
+  });
   const locked = Boolean(state?.active && !canControl);
 
   useEffect(() => {
@@ -81,21 +120,30 @@ export function CinemaPanel({ onClose }: { onClose: () => void }) {
               Só o host pode trocar o que está passando (ele não liberou o controle pra todos).
             </p>
           ) : step.k === "browse" ? (
-            <Browse onPick={(item) => {
-              if (item.type === "movie") setStep({ k: "streams", item });
-              else setStep({ k: "episodes", item, episodes: null });
-            }} />
+            <Browse
+              onPick={(item) => {
+                if (item.type === "movie") setStep({ k: "streams", item });
+                else setStep({ k: "episodes", item, episodes: null });
+              }}
+              onPickRecent={(r) => {
+                const item = recentItem(r);
+                if (r.type === "movie") setStep({ k: "streams", item, resumeAt: canResume(r) ? r.time : undefined });
+                else setStep({ k: "episodes", item, episodes: null });
+              }}
+            />
           ) : step.k === "episodes" ? (
             <Episodes
               step={step}
               onLoaded={(episodes) => setStep({ ...step, episodes })}
               onBack={() => setStep({ k: "browse" })}
-              onPick={(episode) => setStep({ k: "streams", item: step.item, episode })}
+              onPick={(episode, resumeAt) => setStep({ k: "streams", item: step.item, episode, resumeAt })}
             />
           ) : (
             <Streams
+              key={`${step.item.imdbId}|${step.episode?.id ?? ""}`}
               item={step.item}
               episode={step.episode}
+              resumeAt={step.resumeAt}
               onBack={() =>
                 setStep(
                   step.episode
@@ -103,7 +151,7 @@ export function CinemaPanel({ onClose }: { onClose: () => void }) {
                     : { k: "browse" },
                 )
               }
-              onStart={(stream, subs) => {
+              onStart={(stream, subs, startAt) => {
                 start({
                   mediaType: step.item.type,
                   imdbId: step.item.imdbId,
@@ -111,9 +159,10 @@ export function CinemaPanel({ onClose }: { onClose: () => void }) {
                   poster: step.item.poster,
                   season: step.episode?.season,
                   episode: step.episode?.episode,
+                  episodeId: step.episode?.id,
                   streamUrl: stream.url ?? "",
                   subtitles: subs.map((s) => ({ lang: s.lang, url: s.url })),
-                });
+                }, startAt);
                 onClose();
               }}
             />
@@ -145,7 +194,13 @@ function Spinner({ label }: { label: string }) {
   );
 }
 
-function Browse({ onPick }: { onPick: (item: StremioItem) => void }) {
+function Browse({
+  onPick,
+  onPickRecent,
+}: {
+  onPick: (item: StremioItem) => void;
+  onPickRecent: (r: RecentWatch) => void;
+}) {
   const addons = useAddons();
   const [type, setType] = useState<StremioType>("movie");
   const [query, setQuery] = useState("");
@@ -210,6 +265,7 @@ function Browse({ onPick }: { onPick: (item: StremioItem) => void }) {
           />
         </div>
       </div>
+      {!query.trim() && <RecentRow onPick={onPickRecent} />}
       {error ? (
         <p className="text-sm text-danger">Não deu pra buscar. Confira os addons e tente de novo.</p>
       ) : items.length === 0 ? (
@@ -255,6 +311,51 @@ function Browse({ onPick }: { onPick: (item: StremioItem) => void }) {
   );
 }
 
+/** "Continuar assistindo": o que passou no Cinema, pra voltar sem buscar de novo. */
+function RecentRow({ onPick }: { onPick: (r: RecentWatch) => void }) {
+  const recent = useRecentWatches();
+  if (recent.length === 0) return null;
+  return (
+    <div className="mb-5">
+      <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-accent">
+        <History className="h-4 w-4 text-secondary" /> Continuar assistindo
+      </p>
+      <div className="flex gap-3 overflow-x-auto pb-1">
+        {recent.map((r) => (
+          <div key={r.imdbId} className="group relative w-24 shrink-0">
+            <button type="button" onClick={() => onPick(r)} className="w-full text-left" title={r.name}>
+              <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-card-3 ring-primary transition group-hover:ring-2">
+                {r.poster && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={r.poster} alt="" loading="lazy" className="h-full w-full object-cover" />
+                )}
+                {r.type === "series" && r.season !== undefined && (
+                  <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 text-[10px] font-bold text-white">
+                    T{r.season} E{r.episode}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 truncate text-xs font-semibold text-foreground">{r.name}</p>
+              <p className="truncate text-[11px] text-muted">
+                {r.ended ? (r.type === "series" ? "Acabou: próximo" : "Assistido") : canResume(r) ? `Parou em ${fmtTime(r.time)}` : "Começou"}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => forgetWatch(r.imdbId)}
+              title="Tirar da lista"
+              aria-label="Tirar da lista"
+              className="absolute right-1 top-1 hidden rounded-full bg-black/70 p-0.5 text-white hover:bg-black group-hover:block"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Episodes({
   step,
   onLoaded,
@@ -264,10 +365,11 @@ function Episodes({
   step: Extract<Step, { k: "episodes" }>;
   onLoaded: (e: StremioEpisode[]) => void;
   onBack: () => void;
-  onPick: (e: StremioEpisode) => void;
+  onPick: (e: StremioEpisode, resumeAt?: number) => void;
 }) {
   const [season, setSeason] = useState<number | null>(null);
   const { episodes, item } = step;
+  const last = useRecentWatches().find((r) => r.imdbId === item.imdbId && r.season !== undefined);
 
   useEffect(() => {
     if (episodes && episodes.length > 0) return;
@@ -282,7 +384,17 @@ function Episodes({
   }, [item.imdbId]);
 
   const seasons = useMemo(() => [...new Set((episodes ?? []).map((e) => e.season))], [episodes]);
-  const active = season ?? seasons.find((s) => s > 0) ?? seasons[0] ?? 1;
+  // Último assistido e o próximo (especiais, temporada 0, só se parou nelas).
+  const { lastEp, nextEp } = useMemo(() => {
+    if (!last || !episodes?.length) return { lastEp: undefined, nextEp: undefined };
+    const order = episodes
+      .filter((e) => e.season > 0 || last.season === 0)
+      .sort((a, b) => a.season - b.season || a.episode - b.episode);
+    const i = order.findIndex((e) => e.season === last.season && e.episode === last.episode);
+    return { lastEp: i >= 0 ? order[i] : undefined, nextEp: i >= 0 ? order[i + 1] : undefined };
+  }, [episodes, last]);
+  const focusSeason = last?.ended && nextEp ? nextEp.season : lastEp?.season;
+  const active = season ?? focusSeason ?? seasons.find((s) => s > 0) ?? seasons[0] ?? 1;
 
   return (
     <>
@@ -294,6 +406,38 @@ function Episodes({
         <p className="text-sm text-muted">Nenhum episódio encontrado.</p>
       ) : (
         <>
+          {lastEp && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {nextEp && (
+                <button
+                  type="button"
+                  onClick={() => onPick(nextEp)}
+                  className={`flex min-w-0 items-center gap-2 rounded-full px-4 py-2 text-sm font-bold transition hover:brightness-110 ${
+                    last?.ended || !canResume(last) ? "bg-primary text-primary-foreground" : "bg-card-3 text-foreground"
+                  }`}
+                >
+                  <SkipForward className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    Próximo: T{nextEp.season} E{nextEp.episode}
+                    {nextEp.title && ` · ${nextEp.title}`}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onPick(lastEp, canResume(last) ? last?.time : undefined)}
+                className={`flex min-w-0 items-center gap-2 rounded-full px-4 py-2 text-sm font-bold transition hover:brightness-110 ${
+                  !last?.ended && canResume(last) ? "bg-primary text-primary-foreground" : "bg-card-3 text-foreground"
+                }`}
+              >
+                <Play className="h-4 w-4 shrink-0" />
+                <span className="truncate">
+                  {canResume(last) ? "Continuar" : last?.ended ? "Ver de novo" : "Voltar pro"} T{lastEp.season} E{lastEp.episode}
+                  {canResume(last) && last ? ` · de ${fmtTime(last.time)}` : ""}
+                </span>
+              </button>
+            </div>
+          )}
           <div className="mb-3 flex flex-wrap gap-1">
             {seasons.map((s) => (
               <button
@@ -320,6 +464,11 @@ function Episodes({
                 >
                   <span className="w-8 shrink-0 text-muted">{e.episode}</span>
                   <span className="truncate text-foreground">{e.title}</span>
+                  {e === lastEp && (
+                    <span className="ml-auto shrink-0 rounded bg-secondary/20 px-1.5 text-[10px] font-semibold text-secondary">
+                      {last?.ended ? "assistido" : "parou aqui"}
+                    </span>
+                  )}
                 </button>
               ))}
           </div>
@@ -332,15 +481,30 @@ function Episodes({
 function Streams({
   item,
   episode,
+  resumeAt,
   onBack,
   onStart,
 }: {
   item: StremioItem;
   episode?: StremioEpisode;
+  resumeAt?: number;
   onBack: () => void;
-  onStart: (stream: StreamOption, subs: SubtitleOption[]) => void;
+  onStart: (stream: StreamOption, subs: SubtitleOption[], startAt?: number) => void;
 }) {
   const id = episode?.id ?? item.imdbId;
+  const { state, failures } = useCinema();
+  const canResumeHere = resumeAt !== undefined && resumeAt >= 30;
+  const [resume, setResume] = useState(true);
+  const startAt = canResumeHere && resume ? resumeAt : undefined;
+  // O que está passando agora (é desse mesmo filme/episódio) e se não tocou pra alguém.
+  const currentUrl =
+    state?.active &&
+    state.imdbId === item.imdbId &&
+    state.season === episode?.season &&
+    state.episode === episode?.episode
+      ? state.streamUrl
+      : undefined;
+  const failedHere = (url?: string) => streamFailed(url) || (!!url && url === currentUrl && failures.length > 0);
   const [streams, setStreams] = useState<StreamOption[] | null>(null);
   const [subs, setSubs] = useState<SubtitleOption[] | null>(null);
   const [chosen, setChosen] = useState<Set<string> | null>(null);
@@ -411,6 +575,12 @@ function Streams({
         {episode && ` · T${episode.season} E${episode.episode}`}
       </p>
       <p className="mb-4 text-xs text-muted">Escolha um stream pra todo mundo da call assistir junto.</p>
+      {canResumeHere && (
+        <label className="mb-4 flex w-fit cursor-pointer items-center gap-2 rounded-full bg-card-3 px-3 py-1.5 text-xs font-semibold text-foreground">
+          <input type="checkbox" checked={resume} onChange={(e) => setResume(e.target.checked)} className="accent-primary" />
+          Continuar de {fmtTime(resumeAt ?? 0)}
+        </label>
+      )}
 
       {error ? (
         <p className="text-sm text-danger">Não deu pra buscar os streams.</p>
@@ -436,7 +606,7 @@ function Streams({
                 key={`${s.url}-${i}`}
                 type="button"
                 disabled={blocked}
-                onClick={() => onStart(s, chosenSubs)}
+                onClick={() => onStart(s, chosenSubs, startAt)}
                 className="flex flex-col rounded-lg bg-card-3 px-3 py-2 text-left transition hover:bg-card-2 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -450,6 +620,13 @@ function Streams({
                     </span>
                   )}
                   {blocked && <span className="shrink-0 text-[10px] text-danger">HTTP bloqueado pelo navegador</span>}
+                  {failedHere(s.url) ? (
+                    <span className="shrink-0 rounded bg-danger/20 px-1.5 text-[10px] text-danger">não tocou</span>
+                  ) : (
+                    s.url === currentUrl && (
+                      <span className="shrink-0 rounded bg-primary/20 px-1.5 text-[10px] text-primary">tocando agora</span>
+                    )
+                  )}
                 </span>
                 {s.detail && <span className="mt-0.5 line-clamp-2 whitespace-pre-line text-[11px] text-muted">{s.detail}</span>}
                 <span className="text-[10px] text-muted">{s.addon}</span>

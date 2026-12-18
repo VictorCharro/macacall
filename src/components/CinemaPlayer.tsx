@@ -20,6 +20,7 @@ import { useRoomContext } from "@livekit/components-react";
 import { useCinema } from "@/components/CinemaProvider";
 import { BIG_JUMP_S, MAX_LATENCY_S, SEEK_COOLDOWN_MS } from "@/hooks/useCinemaSync";
 import { fetchText, langLabel, toVtt } from "@/lib/stremio";
+import { markEnded, markStreamFailed } from "@/lib/cinemaRecent";
 
 type AudioOpt = { id: string; label: string };
 
@@ -66,6 +67,7 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
   const hlsRef = useRef<Hls | null>(null);
   const reportedRef = useRef(false);
   const lastSeekRef = useRef(0);
+  const syncedRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [buffering, setBuffering] = useState(true);
@@ -118,7 +120,10 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
   }, []);
 
   useEffect(() => {
-    setPlayer({ getTime: () => videoRef.current?.currentTime ?? 0 });
+    // Até o primeiro sync o <video> está no 0 (carregando): sem valor, o host
+    // manda o tempo da sala no heartbeat em vez de puxar todo mundo pro início
+    // (trocar o stream no meio do filme, "Tentar de novo").
+    setPlayer({ getTime: () => (syncedRef.current ? videoRef.current?.currentTime : undefined) });
     return () => setPlayer(null);
   }, [setPlayer]);
 
@@ -148,6 +153,7 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
         hls.on(HlsLib.Events.ERROR, (_e, data) => {
           if (data.fatal) {
             setFailed(true);
+            markStreamFailed(streamUrl);
             reportedRef.current = true;
             reportPlayback(2);
           }
@@ -172,6 +178,7 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
     if (ready) return;
     const id = setTimeout(() => {
       setSlow(true);
+      markStreamFailed(streamUrl);
       reportedRef.current = true;
       reportPlayback(-1);
     }, 15_000);
@@ -201,6 +208,7 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
       // Deriva pequena: acelera/desacelera um tiquinho em vez de pular.
       v.playbackRate = s.isPlaying && Math.abs(drift) > 0.25 ? (drift > 0 ? 1.05 : 0.95) : 1;
     }
+    syncedRef.current = true;
     if (s.isPlaying && v.paused) {
       v.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
     } else if (!s.isPlaying && !v.paused) {
@@ -311,10 +319,15 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
           const code = e.currentTarget.error?.code ?? 0;
           setErrCode(code);
           setFailed(true);
+          markStreamFailed(streamUrl);
           reportedRef.current = true;
           reportPlayback(code);
         }}
-        onEnded={() => isHost && update({ isPlaying: false })}
+        onEnded={() => {
+          // Da próxima vez o "Continuar" já sugere o próximo episódio.
+          markEnded(s.imdbId, s.season, s.episode);
+          if (isHost) update({ isPlaying: false });
+        }}
         muted={muted}
         onVolumeChange={(e) => {
           setVolume(e.currentTarget.volume);
@@ -385,6 +398,16 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
               className="pointer-events-auto ml-2 rounded-full bg-primary px-4 py-2 text-sm font-bold text-white"
             >
               Tentar de novo
+            </button>
+          )}
+          {(failed || slow || badUrl) && canControl && (
+            // Volta direto na lista de streams desse filme/episódio (sem buscar de novo).
+            <button
+              type="button"
+              onClick={onOpenPicker}
+              className="pointer-events-auto ml-2 rounded-full bg-white/20 px-4 py-2 text-sm font-bold text-white hover:bg-white/30"
+            >
+              Trocar stream
             </button>
           )}
         </div>

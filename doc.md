@@ -230,6 +230,23 @@ do app** -- o resto é secundário.
     conseguiu tocar / falha de sync) têm X; fechado fica fechado até mudar
     quem falhou.
 
+- **Continuar assistindo / voltar à tela (18/12, pedido do dono)** (`lib/cinemaRecent.ts`):
+  o `CinemaProvider` grava no localStorage (`macacall-cinema-recent-v1`, até 12)
+  cada filme/série que passa no Cinema integrado (não YouTube), com temporada,
+  episódio, `episodeId` e onde parou (`roomTime`, grava só quando muda 15 s+).
+  Roda pra todo mundo da call (o estado chega pelo LiveKit), então quem
+  assistiu junto também tem. `onEnded` marca `ended` (da próxima vez sugere o
+  próximo episódio). No painel, com a busca vazia, aparece "Continuar
+  assistindo" (X tira da lista); série abre nos episódios com "Continuar T1 E4
+  de 38:20" e "Próximo: T1 E5", temporada já certa e "parou aqui" na linha.
+  "Trocar stream" (aviso vermelho, erro do próprio player e botão da barra)
+  abre o painel com `initial="current"`: direto nos streams do mesmo
+  filme/episódio, com "Continuar de X" marcado (`start(init, startAt)`),
+  "tocando agora" no link atual e "não tocou" nos que falharam nesta sessão.
+  `episodeId` é campo novo e opcional do estado (cliente velho ignora).
+  `CinemaPlayerHandle.getTime` devolve `undefined` até o primeiro sync: antes,
+  o heartbeat do host mandava 0 enquanto o vídeo carregava e puxava todo mundo
+  pro início (trocar stream no meio, "Tentar de novo" do host).
 - **Dois Cinemas na mesma call (15/12, pedido do dono):** `CINEMA_SLOTS = 2`
   em `useCinemaSync`. O `CinemaProvider` roda um `useCinemaSync(slot)` por
   Cinema, cada um no seu tópico (`mc-cinema` e `mc-cinema-2`, `cinemaTopic`):

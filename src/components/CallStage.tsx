@@ -715,7 +715,7 @@ function CinemaLayer({
           </button>
         )}
       </div>
-      {picker && <CinemaPanel onClose={() => setPicker(false)} />}
+      {picker && <CinemaPanel initial="current" onClose={() => setPicker(false)} />}
       {youtubePicker && <YouTubeLinkModal onClose={() => setYoutubePicker(false)} />}
     </>
   );

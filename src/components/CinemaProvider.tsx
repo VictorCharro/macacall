@@ -1,7 +1,9 @@
 "use client";
 
-import { createContext, useContext } from "react";
-import { CINEMA_SLOTS, type CinemaSync, useCinemaSync } from "@/hooks/useCinemaSync";
+import { createContext, useContext, useEffect } from "react";
+import { CINEMA_SLOTS, type CinemaState, type CinemaSync, roomTime, useCinemaSync } from "@/hooks/useCinemaSync";
+import { rememberWatch } from "@/lib/cinemaRecent";
+import { youtubeIdFromStream } from "@/lib/youtube";
 
 const Ctx = createContext<CinemaSync[] | null>(null);
 /** Qual Cinema os componentes de dentro usam (0 = Cinema 1). */
@@ -16,6 +18,8 @@ export function CinemaProvider({ children }: { children: React.ReactNode }) {
   const one = useCinemaSync(0);
   const two = useCinemaSync(1);
   const value = [one, two].slice(0, CINEMA_SLOTS);
+  useRememberWatch(one.state);
+  useRememberWatch(two.state);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -37,4 +41,28 @@ export function useCinemas(): CinemaSync[] {
   const v = useContext(Ctx);
   if (!v) throw new Error("useCinemas fora do CinemaProvider");
   return v;
+}
+
+/**
+ * "Continuar assistindo": guarda no localStorage o filme/episódio que está
+ * passando e onde parou. Roda pra todo mundo da call (o estado chega pelo
+ * LiveKit), então quem assistiu junto também consegue voltar depois.
+ */
+function useRememberWatch(s: CinemaState | null) {
+  useEffect(() => {
+    if (!s?.active || !s.imdbId || youtubeIdFromStream(s.streamUrl)) return;
+    rememberWatch(
+      {
+        type: s.mediaType,
+        imdbId: s.imdbId,
+        name: s.title,
+        poster: s.poster,
+        season: s.season,
+        episode: s.episode,
+        episodeId: s.episodeId,
+        time: roomTime(s),
+      },
+      s.isPlaying,
+    );
+  }, [s]);
 }

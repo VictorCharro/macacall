@@ -30,6 +30,8 @@ export interface CinemaState {
   /** Série: temporada/episódio (só pra mostrar o título). */
   season?: number;
   episode?: number;
+  /** Série: id do episódio no Stremio (`tt123:1:2`), pra voltar direto nele. */
+  episodeId?: string;
   streamUrl: string;
   subtitles: Array<{ lang: string; url: string }>;
   isPlaying: boolean;
@@ -43,16 +45,18 @@ export interface CinemaState {
 
 export type CinemaStart = Pick<
   CinemaState,
-  "mediaType" | "imdbId" | "title" | "poster" | "season" | "episode" | "streamUrl" | "subtitles"
+  "mediaType" | "imdbId" | "title" | "poster" | "season" | "episode" | "episodeId" | "streamUrl" | "subtitles"
 >;
 
-export type CinemaPlayerHandle = { getTime: () => number };
+/** `getTime` sem valor = o player ainda não carregou (usa o tempo da sala). */
+export type CinemaPlayerHandle = { getTime: () => number | undefined };
 
 export type CinemaSync = {
   state: CinemaState | null;
   isHost: boolean;
   canControl: boolean;
-  start: (init: CinemaStart) => void;
+  /** `startAt`: começa desse ponto (segundos), ex.: trocar o stream no meio do filme. */
+  start: (init: CinemaStart, startAt?: number) => void;
   /** Mexe no estado (play/pause/seek...). Ignorado se você não controla. */
   update: (patch: Partial<Pick<CinemaState, "isPlaying" | "currentTime" | "allowEveryoneControl">>) => void;
   stop: () => void;
@@ -130,6 +134,7 @@ export function sanitizeCinemaState(raw: unknown): CinemaState | null {
     poster: isHttp(r.poster) ? r.poster : undefined,
     season: typeof r.season === "number" ? num(r.season) : undefined,
     episode: typeof r.episode === "number" ? num(r.episode) : undefined,
+    episodeId: typeof r.episodeId === "string" && r.episodeId ? r.episodeId.slice(0, 120) : undefined,
     streamUrl: r.streamUrl,
     subtitles,
     isPlaying: r.isPlaying === true,
@@ -228,7 +233,7 @@ export function useCinemaSync(slot = 0): CinemaSync {
   );
 
   const start = useCallback(
-    (init: CinemaStart) => {
+    (init: CinemaStart, startAt?: number) => {
       const cur = stateRef.current;
       if (cur?.active && cur.hostIdentity !== room.localParticipant.identity && !cur.allowEveryoneControl) return;
       publishState({
@@ -236,7 +241,7 @@ export function useCinemaSync(slot = 0): CinemaSync {
         ...init,
         active: true,
         isPlaying: true,
-        currentTime: 0,
+        currentTime: startAt && Number.isFinite(startAt) && startAt > 0 ? startAt : 0,
         updatedAt: Date.now(),
         hostIdentity: cur?.active ? cur.hostIdentity : room.localParticipant.identity,
         ownerIdentity: cur?.active ? (cur.ownerIdentity ?? cur.hostIdentity) : room.localParticipant.identity,
