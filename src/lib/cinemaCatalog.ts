@@ -30,8 +30,10 @@ export type CatalogMeta = StremioItem & {
   genres?: string[];
   cast?: string[];
   director?: string[];
-  /** id do vídeo do YouTube. */
+  /** id do vídeo do YouTube (o primeiro de `trailers`). */
   trailer?: string;
+  /** Todos os trailers do YouTube que o addon conhece (se um não tocar, tenta o próximo). */
+  trailers?: string[];
 };
 
 export type CatalogRow = { key: string; title: string; items: CatalogMeta[] };
@@ -138,9 +140,13 @@ function linksOf(m: RawMeta, category: string) {
 function toMeta(m: RawMeta, type: StremioType): CatalogMeta | null {
   const imdbId = m.imdb_id ?? m.id;
   if (!imdbId || !m.name) return null;
-  const trailer =
-    m.trailerStreams?.find((t) => t.ytId && YT_ID.test(t.ytId))?.ytId ??
-    m.trailers?.find((t) => t.source && YT_ID.test(t.source))?.source;
+  const trailers = [
+    ...new Set(
+      [...(m.trailerStreams ?? []).map((t) => t.ytId), ...(m.trailers ?? []).map((t) => t.source)].filter(
+        (x): x is string => Boolean(x && YT_ID.test(x)),
+      ),
+    ),
+  ];
   const genres = (m.genres?.length ? m.genres : m.genre?.length ? m.genre : linksOf(m, "Genres")).map(
     (g) => GENRE_PT[g] ?? g,
   );
@@ -165,7 +171,8 @@ function toMeta(m: RawMeta, type: StremioType): CatalogMeta | null {
     genres: genres.length ? genres : undefined,
     cast: cast.length ? cast.slice(0, 8) : undefined,
     director: director.length ? director : undefined,
-    trailer,
+    trailer: trailers[0],
+    trailers: trailers.length ? trailers : undefined,
   };
 }
 
@@ -330,3 +337,47 @@ export const metahub = {
   logo: (imdbId: string) => `https://images.metahub.space/logo/medium/${imdbId}/img`,
   poster: (imdbId: string) => `https://images.metahub.space/poster/medium/${imdbId}/img`,
 };
+
+/**
+ * Nome e sinopse em português de um título que não apareceu nas fileiras:
+ * procura pelo nome na busca dos outros addons (ex.: FenixFlix) e guarda no
+ * índice de `localize`. Devolve se achou.
+ */
+const ptLookups = new Map<string, Promise<boolean>>();
+export function findPortuguese(type: StremioType, imdbId: string, name: string): Promise<boolean> {
+  if (localized.has(imdbId)) return Promise.resolve(true);
+  const k = `${type}:${imdbId}`;
+  let p = ptLookups.get(k);
+  if (!p) {
+    p = lookupPortuguese(type, imdbId, name);
+    ptLookups.set(k, p);
+  }
+  return p;
+}
+
+async function lookupPortuguese(type: StremioType, imdbId: string, name: string): Promise<boolean> {
+  const others = loadAddons().filter((a) => a.url !== CINEMETA.url);
+  const found = await Promise.all(
+    others.map(async (addon) => {
+      try {
+        const m = await getManifest(addon);
+        const cat = (m.catalogs ?? []).find(
+          (c) => c.type === type && (c.extra?.some((e) => e.name === "search") || c.extraSupported?.includes("search")),
+        );
+        if (!cat) return null;
+        const data = await fetchJson<{ metas?: RawMeta[] }>(
+          `${baseUrl(addon)}/catalog/${type}/${encodeURIComponent(cat.id)}/search=${encodeURIComponent(name)}.json`,
+          AbortSignal.timeout(ROW_DEADLINE_MS),
+        );
+        const hit = (data.metas ?? []).find((x) => (x.imdb_id ?? x.id) === imdbId && x.name);
+        return hit ? { name: hit.name, description: hit.description } : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const hit = found.find((x) => x?.description) ?? found.find(Boolean);
+  if (!hit) return false;
+  localized.set(imdbId, hit);
+  return true;
+}

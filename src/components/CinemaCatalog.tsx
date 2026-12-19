@@ -19,6 +19,7 @@ import {
 import { canResume, fmtTime, type RecentWatch } from "@/lib/cinemaRecent";
 import { searchCatalog, type StremioEpisode, type StremioItem } from "@/lib/stremio";
 import {
+  findPortuguese,
   getDetails,
   loadRows,
   localize,
@@ -48,21 +49,6 @@ export type CinemaCatalogProps = {
 const HOVER_DELAY_MS = 450;
 const TRAILER_DELAY_MS = 3000;
 
-function ytEmbed(id: string, opts: { muted: boolean; controls: boolean }) {
-  const p = new URLSearchParams({
-    autoplay: "1",
-    mute: opts.muted ? "1" : "0",
-    controls: opts.controls ? "1" : "0",
-    loop: "1",
-    playlist: id,
-    rel: "0",
-    playsinline: "1",
-    modestbranding: "1",
-    iv_load_policy: "3",
-    enablejsapi: "1",
-  });
-  return `https://www.youtube-nocookie.com/embed/${id}?${p}`;
-}
 
 
 /** Nome/sinopse em português quando algum addon tem, e fundo do metahub se faltar. */
@@ -352,6 +338,7 @@ function Hero({
   const item = show(full ?? base);
   const trailer = trailerOn && !paused && !failed ? item.trailer : undefined;
   const visible = Boolean(trailer && playing);
+  const trailerIds = item.trailers ?? (item.trailer ? [item.trailer] : []);
 
   return (
     <div className="relative h-[58vh] min-h-[340px] overflow-hidden bg-black">
@@ -363,7 +350,7 @@ function Hero({
           visible ? "opacity-0" : "opacity-100"
         }`}
       />
-      {trailer && <TrailerBg key={trailer} id={trailer} muted={muted} visible={visible} onState={onTrailer} />}
+      {trailer && <TrailerBg key={trailer} ids={trailerIds} muted={muted} visible={visible} onState={onTrailer} />}
       <div className="absolute inset-0 bg-gradient-to-r from-card via-card/60 to-transparent" />
       <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-card to-transparent" />
 
@@ -425,12 +412,12 @@ function Hero({
  * embed), fica o fundo parado.
  */
 function TrailerBg({
-  id,
+  ids,
   muted,
   visible,
   onState,
 }: {
-  id: string;
+  ids: string[];
   muted: boolean;
   visible: boolean;
   onState: (s: "playing" | "error") => void;
@@ -442,7 +429,14 @@ function TrailerBg({
     cb.current = onState;
   });
 
+  const [n, setN] = useState(0);
+  const id = ids[n];
+
   useEffect(() => {
+    if (!id) {
+      cb.current("error");
+      return;
+    }
     let alive = true;
     const el = document.createElement("div");
     host.current?.appendChild(el);
@@ -473,7 +467,8 @@ function TrailerBg({
             onStateChange: (e) => {
               if (e.data === YT_STATE.PLAYING) cb.current("playing");
             },
-            onError: () => cb.current("error"),
+            // Esse não toca (bloqueado, sem embed): tenta o próximo trailer.
+            onError: () => setN((x) => x + 1),
           },
         });
       })
@@ -578,6 +573,7 @@ const PosterRow = memo(function PosterRow({ row, ...h }: { row: CatalogRow } & C
 });
 
 function PosterCard({ m, onEnter, onLeave, onOpen, wide = false }: { m: CatalogMeta; wide?: boolean } & CardHandlers) {
+  const [broken, setBroken] = useState(false);
   return (
     <button
       type="button"
@@ -588,9 +584,16 @@ function PosterCard({ m, onEnter, onLeave, onOpen, wide = false }: { m: CatalogM
         wide ? "aspect-[2/3] w-full" : "aspect-[2/3] w-[150px]"
       }`}
     >
-      {m.poster ? (
+      {m.poster && !broken ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={m.poster} alt={m.name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+        <img
+          src={m.poster}
+          alt={m.name}
+          loading="lazy"
+          decoding="async"
+          onError={() => setBroken(true)}
+          className="h-full w-full object-cover"
+        />
       ) : (
         <span className="flex h-full items-center justify-center p-2 text-center text-sm font-semibold text-muted">{m.name}</span>
       )}
@@ -808,7 +811,16 @@ function Detail({
     getDetails(item.type, item.imdbId)
       .then((d) => {
         if (!alive) return;
-        if (d.meta) setFull({ ...d.meta, ...stripEmpty(item) });
+        if (d.meta) {
+          const meta = d.meta;
+          setFull({ ...meta, ...stripEmpty(item) });
+          // Sem sinopse em português ainda: procura pelo nome nos outros addons.
+          findPortuguese(item.type, item.imdbId, meta.name)
+            .then((ok) => {
+              if (alive && ok) setFull((f) => (f ? { ...f } : f));
+            })
+            .catch(() => {});
+        }
         setEpisodes(d.episodes);
       })
       .catch(() => alive && setEpisodes([]));
@@ -856,13 +868,7 @@ function Detail({
     <div className="absolute inset-0 z-40 overflow-y-auto bg-card scroll-hover">
       <div className="relative aspect-[21/9] max-h-[62vh] w-full overflow-hidden bg-black">
         {trailer && m.trailer ? (
-          <iframe
-            src={ytEmbed(m.trailer, { muted: false, controls: true })}
-            title={`Trailer de ${m.name}`}
-            allow="autoplay; encrypted-media; fullscreen"
-            allowFullScreen
-            className="absolute inset-0 h-full w-full"
-          />
+          <TrailerPlayer ids={m.trailers ?? [m.trailer]} name={m.name} />
         ) : (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -989,6 +995,58 @@ function Detail({
       )}
     </div>
   );
+}
+
+/** Trailer com som e controles (tela do título). Se nenhum tocar, avisa e dá o link pro YouTube. */
+function TrailerPlayer({ ids, name }: { ids: string[]; name: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [n, setN] = useState(0);
+  const id = ids[n];
+
+  useEffect(() => {
+    if (!id) return;
+    let alive = true;
+    let player: YTPlayer | null = null;
+    const el = document.createElement("div");
+    host.current?.appendChild(el);
+    loadYouTubeApi()
+      .then((YT) => {
+        if (!alive) return;
+        player = new YT.Player(el, {
+          videoId: id,
+          width: "100%",
+          height: "100%",
+          playerVars: { autoplay: 1, controls: 1, rel: 0, playsinline: 1, iv_load_policy: 3 },
+          events: {
+            onReady: () => player?.playVideo(),
+            onError: () => setN((x) => x + 1),
+          },
+        });
+      })
+      .catch(() => setN(ids.length));
+    return () => {
+      alive = false;
+      player?.destroy();
+      el.remove();
+    };
+  }, [id, ids.length]);
+
+  if (!id) {
+    return (
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black text-center">
+        <p className="font-semibold text-white">O trailer não pode tocar aqui.</p>
+        <a
+          href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`${name} trailer`)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-lg bg-white/20 px-4 py-2 text-sm font-bold text-white hover:bg-white/30"
+        >
+          Procurar no YouTube
+        </a>
+      </div>
+    );
+  }
+  return <div ref={host} className="absolute inset-0 [&>iframe]:h-full [&>iframe]:w-full" />;
 }
 
 function Info2({ label, value }: { label: string; value: string }) {
