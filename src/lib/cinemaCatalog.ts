@@ -110,13 +110,13 @@ const GENRE_PT: Record<string, string> = {
  */
 const localized = new Map<string, { name?: string; description?: string }>();
 
-export function localize<T extends CatalogMeta>(m: T): T & { originalName?: string } {
+export function localize<T extends CatalogMeta>(m: T): T & { ptName?: boolean } {
   const l = localized.get(m.imdbId);
   if (!l) return m;
   return {
     ...m,
     name: l.name || m.name,
-    originalName: l.name && l.name !== m.name ? m.name : undefined,
+    ptName: Boolean(l.name),
     description: l.description || m.description,
   };
 }

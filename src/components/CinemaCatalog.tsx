@@ -506,13 +506,13 @@ function Title({
   className = "",
   textClass = "text-2xl",
 }: {
-  m: CatalogMeta & { originalName?: string };
+  m: CatalogMeta & { ptName?: boolean };
   className?: string;
   textClass?: string;
 }) {
   const [broken, setBroken] = useState(false);
-  // Logo do Cinemeta é com o nome em inglês: com nome em português, vai texto.
-  if (m.logo && !broken && !m.originalName) {
+  // Logo do Cinemeta tem o nome em inglês: quando há nome em português, vai o texto.
+  if (m.logo && !broken && !m.ptName) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
