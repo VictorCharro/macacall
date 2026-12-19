@@ -335,7 +335,7 @@ export function CinemaPlayer({ onOpenPicker, onRetry }: { onOpenPicker: () => vo
         }}
       />
 
-      <div className={`pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3 text-sm text-white opacity-0 transition ${hideUi ? "" : "group-hover:opacity-100"}`}>
+      <div className={`pip-topbar pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3 text-sm text-white opacity-0 transition ${hideUi ? "" : "group-hover:opacity-100"}`}>
         <Clapperboard className="h-4 w-4 text-secondary" />
         <span className="truncate font-bold">
           {s.title}

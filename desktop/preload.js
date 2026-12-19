@@ -49,6 +49,12 @@ contextBridge.exposeInMainWorld("macacallDesktop", {
   },
   // Traz a janela pra frente (clique na notificação de menção).
   focusWindow: () => ipcRenderer.send("focus-main-window"),
+  // Janelinha (picture in picture): arrastar/redimensionar seguindo o mouse
+  // (ver "Janelinha" em main.js).
+  pip: {
+    moveStart: (mode) => ipcRenderer.send("pip-move-start", mode === "resize" ? "resize" : "move"),
+    moveEnd: () => ipcRenderer.send("pip-move-end"),
+  },
   // Overlay por cima do jogo (ver "Overlay" em main.js).
   overlay: {
     update: (state) => ipcRenderer.send("overlay-update", state),

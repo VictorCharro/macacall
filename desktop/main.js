@@ -232,10 +232,23 @@ function createWindow() {
   // Keep the app scoped to our own domain -- anything that would open a new
   // window (an external link, an OAuth popup, whatever) opens in the user's
   // real browser instead of spawning another Electron window.
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    // A janelinha (picture in picture) do próprio site: ver "Janelinha" abaixo.
+    if (frameName === PIP_FRAME && (url === "about:blank" || url === "")) {
+      return { action: "allow", overrideBrowserWindowOptions: pipWindowOptions() };
+    }
     shell.openExternal(url);
     return { action: "deny" };
   });
+  mainWindow.webContents.on("did-create-window", (child, details) => {
+    if (details.frameName === PIP_FRAME) setupPipWindow(child);
+    else child.destroy();
+  });
+  // Recarregou/caiu: a janelinha ficaria vazia por cima de tudo.
+  mainWindow.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) closePipWindow();
+  });
+  mainWindow.webContents.on("render-process-gone", () => closePipWindow());
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith(APP_URL)) {
       event.preventDefault();
@@ -257,6 +270,173 @@ function createWindow() {
   mainWindow.on("hide", refreshOverlay);
   mainWindow.on("minimize", refreshOverlay);
 }
+
+// ---------------------------------------------------------------------------
+// Janelinha (picture in picture, pedido do dono 19/12). O site abre com
+// window.open("about:blank", "macacall-pip") e desenha nela direto (mesma
+// origem, mesmo processo: createPortal do React), então o vídeo não é
+// copiado nem recodificado. Aqui ela vira: sem moldura, sempre no topo no
+// mesmo nível do overlay (fica por cima de jogo em janela/sem borda; tela
+// cheia EXCLUSIVA esconde qualquer janela), sem roubar o foco do jogo ao
+// clicar (focusable: false), 16:9. Arrastar e redimensionar: o site manda
+// pip-move-start/end e a gente segue o mouse (janela sem foco não tem barra
+// de título pra arrastar). Lembra tamanho e lugar em pip-bounds.json.
+// ---------------------------------------------------------------------------
+const PIP_FRAME = "macacall-pip";
+const PIP_MIN_W = 240;
+const PIP_MAX_W = 1600;
+const PIP_RATIO = 16 / 9;
+const PIP_BOUNDS_PATH = () => path.join(app.getPath("userData"), "pip-bounds.json");
+let pipWin = null;
+let pipMove = null;
+let pipTopTimer = null;
+let pipSaveTimer = null;
+
+function pipDefaultBounds() {
+  const display =
+    mainWindow && !mainWindow.isDestroyed()
+      ? screen.getDisplayMatching(mainWindow.getBounds())
+      : screen.getPrimaryDisplay();
+  const area = display.workArea;
+  const width = 480;
+  const height = Math.round(width / PIP_RATIO);
+  return {
+    x: Math.round(area.x + area.width - width - 24),
+    y: Math.round(area.y + area.height - height - 24),
+    width,
+    height,
+  };
+}
+
+function pipSavedBounds() {
+  try {
+    const b = JSON.parse(fs.readFileSync(PIP_BOUNDS_PATH(), "utf8"));
+    const width = Math.min(PIP_MAX_W, Math.max(PIP_MIN_W, Math.round(Number(b.width))));
+    const height = Math.round(width / PIP_RATIO);
+    const x = Math.round(Number(b.x));
+    const y = Math.round(Number(b.y));
+    if (![width, x, y].every(Number.isFinite)) return null;
+    // Monitor que sumiu: só vale se ainda tiver um pedaço bom dentro da tela.
+    const visible = screen.getAllDisplays().some(({ workArea: a }) => {
+      const w = Math.min(x + width, a.x + a.width) - Math.max(x, a.x);
+      const h = Math.min(y + height, a.y + a.height) - Math.max(y, a.y);
+      return w >= 100 && h >= 60;
+    });
+    return visible ? { x, y, width, height } : null;
+  } catch {
+    return null;
+  }
+}
+
+function pipWindowOptions() {
+  return {
+    ...(pipSavedBounds() ?? pipDefaultBounds()),
+    minWidth: PIP_MIN_W,
+    minHeight: Math.round(PIP_MIN_W / PIP_RATIO),
+    frame: false,
+    resizable: true,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    focusable: false,
+    alwaysOnTop: true,
+    hasShadow: true,
+    backgroundColor: "#000000",
+    title: "MacaCall",
+    icon: ICON_PATH,
+    autoHideMenuBar: true,
+  };
+}
+
+function setupPipWindow(child) {
+  if (pipWin && pipWin !== child && !pipWin.isDestroyed()) pipWin.destroy();
+  pipWin = child;
+  // Fechar/esconder a janela principal (bandeja) não leva a janelinha junto.
+  if (child.getParentWindow()) child.setParentWindow(null);
+  child.setAlwaysOnTop(true, "screen-saver");
+  child.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  child.setAspectRatio(PIP_RATIO);
+  child.setMenuBarVisibility(false);
+  child.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  child.webContents.on("will-navigate", (event) => event.preventDefault());
+  const save = () => {
+    if (pipSaveTimer) clearTimeout(pipSaveTimer);
+    pipSaveTimer = setTimeout(() => {
+      if (!pipWin || pipWin.isDestroyed()) return;
+      try {
+        fs.writeFileSync(PIP_BOUNDS_PATH(), JSON.stringify(pipWin.getBounds()));
+      } catch {
+        // sem onde salvar
+      }
+    }, 400);
+  };
+  child.on("moved", save);
+  child.on("resized", save);
+  child.on("closed", () => {
+    if (pipWin === child) pipWin = null;
+    stopPipMove(false);
+    if (pipTopTimer) clearInterval(pipTopTimer);
+    pipTopTimer = null;
+  });
+  // Jogo sem borda também fica "sempre no topo": reafirma de tempos em tempos
+  // (igual ao overlay) pra janelinha não sumir atrás dele.
+  if (pipTopTimer) clearInterval(pipTopTimer);
+  pipTopTimer = setInterval(() => {
+    if (!pipWin || pipWin.isDestroyed() || pipMove) return;
+    pipWin.setAlwaysOnTop(true, "screen-saver");
+    pipWin.moveTop();
+  }, 3000);
+}
+
+function closePipWindow() {
+  stopPipMove(false);
+  if (pipWin && !pipWin.isDestroyed()) pipWin.destroy();
+  pipWin = null;
+}
+
+function stopPipMove(save = true) {
+  if (!pipMove) return;
+  clearInterval(pipMove.timer);
+  clearTimeout(pipMove.limit);
+  pipMove = null;
+  if (save && pipWin && !pipWin.isDestroyed()) pipWin.emit("moved");
+}
+
+ipcMain.on("pip-move-start", (event, mode) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  if (!pipWin || pipWin.isDestroyed()) return;
+  stopPipMove(false);
+  const start = screen.getCursorScreenPoint();
+  const bounds = pipWin.getBounds();
+  const resize = mode === "resize";
+  const tick = () => {
+    if (!pipWin || pipWin.isDestroyed()) return stopPipMove(false);
+    const cur = screen.getCursorScreenPoint();
+    const dx = cur.x - start.x;
+    const dy = cur.y - start.y;
+    if (resize) {
+      // Canto de baixo à direita: o maior dos dois movimentos manda, 16:9.
+      const byW = bounds.width + dx;
+      const byH = (bounds.height + dy) * PIP_RATIO;
+      const width = Math.round(Math.min(PIP_MAX_W, Math.max(PIP_MIN_W, Math.max(byW, byH))));
+      pipWin.setBounds({ x: bounds.x, y: bounds.y, width, height: Math.round(width / PIP_RATIO) });
+    } else {
+      pipWin.setPosition(bounds.x + dx, bounds.y + dy);
+    }
+  };
+  pipMove = {
+    timer: setInterval(tick, 8),
+    // Se o "soltou" se perder, para sozinho.
+    limit: setTimeout(() => stopPipMove(), 60_000),
+  };
+});
+
+ipcMain.on("pip-move-end", (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  stopPipMove();
+});
 
 // Builds a small pill button next to the native minimize/maximize/close
 // overlay (same reserved title-bar strip as the drag region above), hidden

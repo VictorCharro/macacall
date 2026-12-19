@@ -43,6 +43,7 @@ import {
   Check,
   Clapperboard,
   LayoutGrid,
+  PictureInPicture2,
 } from "lucide-react";
 import { useCall } from "@/components/CallProvider";
 import { useAvatarSeeds, usePings } from "@/components/LobbyProvider";
@@ -63,6 +64,8 @@ import { avatarUrl } from "@/lib/avatar";
 import { useIsSpeakingId } from "@/lib/speaking";
 import { JOIN_LEAVE_EVENTS, STAGE_PARTICIPANT_EVENTS } from "@/lib/participantEvents";
 import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
+import { closePip, openPip, pipMode, sameTarget, usePip, type PipTarget } from "@/lib/pip";
+import { pipTrackKey } from "@/components/PipHost";
 import {
   isOwnWatched,
   isWatching,
@@ -638,6 +641,9 @@ function CinemaLayer({
   const [retry, setRetry] = useState(0);
   const [youtubePicker, setYoutubePicker] = useState(false);
   const [rect, setRect] = useState<Rect | null>(null);
+  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const pip = usePip();
+  const inPip = pip.target?.kind === "cinema" && pip.target.index === index;
   const active = Boolean(cinema.state?.active);
   const measure = useRef<() => void>(() => {});
   useLayoutEffect(() => {
@@ -680,6 +686,18 @@ function CinemaLayer({
   }, [slot, stageRef]);
 
   if (!active || !cinema.state) return null;
+  // Na janelinha (PipHost desenha o player lá): aqui fica só o aviso.
+  if (inPip) {
+    return rect ? (
+      <div data-cinema={index + 1} className="absolute z-[5] flex" style={rect}>
+        <PipPlaceholder
+          title={`${label}: ${cinema.state.title}`}
+          small={!focused}
+          onFocus={focused ? undefined : onFocus}
+        />
+      </div>
+    ) : null;
+  }
   return (
     <>
       <div
@@ -688,6 +706,12 @@ function CinemaLayer({
           rect ? "absolute z-[5] flex flex-col" : "pointer-events-none absolute h-px w-px overflow-hidden opacity-0"
         }
         style={rect ?? undefined}
+        onContextMenu={(e) => {
+          if (!pipMode()) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setMenuPos({ x: e.clientX, y: e.clientY });
+        }}
       >
         {youtubeIdFromStream(cinema.state.streamUrl) ? (
           <YouTubeCinemaPlayer key={cinema.state.streamUrl} onOpenPicker={() => setYoutubePicker(true)} />
@@ -717,7 +741,61 @@ function CinemaLayer({
       </div>
       {picker && <CinemaPanel initial="current" onClose={() => setPicker(false)} />}
       {youtubePicker && <YouTubeLinkModal onClose={() => setYoutubePicker(false)} />}
+      {menuPos && (
+        <ContextMenuPortal x={menuPos.x} y={menuPos.y} onClose={() => setMenuPos(null)}>
+          <div className="w-60 p-1" onClick={(e) => e.stopPropagation()}>
+            <PipMenuItem
+              onClick={() => {
+                setMenuPos(null);
+                openPip({ kind: "cinema", index, label });
+              }}
+            />
+          </div>
+        </ContextMenuPortal>
+      )}
     </>
+  );
+}
+
+/** Item "Abrir em janelinha" dos menus do botão direito. */
+function PipMenuItem({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-foreground hover:bg-primary hover:text-white"
+    >
+      <PictureInPicture2 className="h-4 w-4 shrink-0" />
+      Abrir em janelinha
+    </button>
+  );
+}
+
+/** No lugar do vídeo que foi pra janelinha. */
+function PipPlaceholder({ title, small, onFocus }: { title: string; small?: boolean; onFocus?: () => void }) {
+  return (
+    <div
+      onClick={onFocus}
+      className={`flex h-full w-full flex-col items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-card-3 to-black p-3 text-center ${
+        onFocus ? "cursor-pointer" : ""
+      }`}
+    >
+      <PictureInPicture2 className={small ? "h-5 w-5 text-muted" : "h-8 w-8 text-muted"} />
+      {!small && <p className="max-w-[90%] truncate text-sm font-semibold text-foreground">{title}</p>}
+      <p className={`text-muted ${small ? "text-[11px]" : "text-sm"}`}>Passando na janelinha</p>
+      {!small && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            closePip();
+          }}
+          className="mt-1 rounded-full bg-primary px-4 py-1.5 text-sm font-bold text-white transition hover:brightness-110"
+        >
+          Trazer de volta
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -870,14 +948,39 @@ function Tile({
     }
   }
 
+  const name = participant.name || participant.identity;
+  const tileLabel = isScreenShare
+    ? isCinema
+      ? `Cinema de ${name}`
+      : trackRef?.publication?.trackName === "screen-2"
+        ? `Tela 2 de ${name}`
+        : `Tela de ${name}`
+    : name;
+  // Janelinha (picture in picture) pelo botão direito: telas e câmeras.
+  const pipTarget: PipTarget | null = trackRef
+    ? { kind: "track", identity: participant.identity, trackKey: pipTrackKey(trackRef), label: tileLabel }
+    : null;
+  const pip = usePip();
+  const inPip = sameTarget(pip.target, pipTarget);
+  const canPip = Boolean(pipTarget) && !inPip && pipMode() !== null;
+  function openInPip() {
+    if (!pipTarget) return;
+    // Tela que você ainda não estava assistindo: assiste (a janelinha precisa
+    // da faixa) e vai direto pra janelinha.
+    if (preview) {
+      if (participant.isLocal) setOwnWatched(true);
+      else setWatching(watchKey, true);
+    }
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    openPip(pipTarget);
+  }
+
   function handleContextMenu(e: React.MouseEvent) {
-    if (!remoteParticipant && !onToggleScreensOnly) return;
+    if (!remoteParticipant && !onToggleScreensOnly && !canPip) return;
     e.preventDefault();
     e.stopPropagation();
     setVolumeMenuPos({ x: e.clientX, y: e.clientY });
   }
-
-  const name = participant.name || participant.identity;
 
   return (
     <div
@@ -926,6 +1029,8 @@ function Tile({
             </button>
           )}
         </div>
+      ) : trackRef && inPip ? (
+        <PipPlaceholder title={tileLabel} small={small} onFocus={undefined} />
       ) : trackRef ? (
         <VideoTrack
           trackRef={trackRef}
@@ -976,15 +1081,7 @@ function Tile({
           ) : (
             <Monitor className="h-3.5 w-3.5 shrink-0 text-primary" />
           ))}
-        <span className="truncate">
-          {isScreenShare
-            ? isCinema
-              ? `Cinema de ${name}`
-              : trackRef?.publication?.trackName === "screen-2"
-                ? `Tela 2 de ${name}`
-                : `Tela de ${name}`
-            : name}
-        </span>
+        <span className="truncate">{tileLabel}</span>
         {!isScreenShare &&
           (isMuted ? (
             <>
@@ -1101,6 +1198,16 @@ function Tile({
       {volumeMenuPos && (
         <ContextMenuPortal x={volumeMenuPos.x} y={volumeMenuPos.y} onClose={() => setVolumeMenuPos(null)}>
           <div className="w-60 p-1" onClick={(e) => e.stopPropagation()}>
+            {canPip && (
+              <div className={remoteParticipant || onToggleScreensOnly ? "mb-1 border-b border-border pb-1" : ""}>
+                <PipMenuItem
+                  onClick={() => {
+                    setVolumeMenuPos(null);
+                    openInPip();
+                  }}
+                />
+              </div>
+            )}
             {remoteParticipant && (
               <div className="p-1.5">
                 <p className="mb-2 truncate text-xs font-bold text-foreground">

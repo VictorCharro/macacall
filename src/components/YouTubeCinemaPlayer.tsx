@@ -242,7 +242,7 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
       {/* O iframe não recebe clique: os controles são os nossos (sincronizados). */}
       <div ref={hostRef} className="pointer-events-none min-h-0 flex-1 [&>iframe]:h-full [&>iframe]:w-full" />
 
-      <div className={`pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3 text-sm text-white opacity-0 transition ${hideUi ? "" : "group-hover:opacity-100"}`}>
+      <div className={`pip-topbar pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3 text-sm text-white opacity-0 transition ${hideUi ? "" : "group-hover:opacity-100"}`}>
         <MonitorPlay className="h-4 w-4 text-danger" />
         <span className="truncate font-bold">{s.title}</span>
         <span className="ml-auto flex items-center gap-1 text-xs text-white/70">

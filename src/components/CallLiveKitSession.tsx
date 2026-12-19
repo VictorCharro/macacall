@@ -27,6 +27,7 @@ import { playSound } from "@/lib/sounds";
 import { useLobbyActions } from "@/components/LobbyProvider";
 import { OverlaySync } from "@/components/OverlaySync";
 import { CinemaProvider } from "@/components/CinemaProvider";
+import { PipHost } from "@/components/PipHost";
 import { SpeakingTracker } from "@/components/SpeakingTracker";
 import { usePingMs } from "@/components/PingIndicator";
 import { isWatching, onWatchingChange, screenWatchKey } from "@/lib/watching";
@@ -136,7 +137,11 @@ export default function CallLiveKitSession({
         setForceDeafened={setForceDeafened}
         joinCall={joinCall}
       />
-      <CinemaProvider>{children}</CinemaProvider>
+      <CinemaProvider>
+        {/* Janelinha por cima de tudo (fora do palco: trocar de canal não fecha). */}
+        <PipHost />
+        {children}
+      </CinemaProvider>
     </LiveKitRoom>
   );
 }

@@ -772,6 +772,59 @@ tray, ícone, auto-update). Detalhes completos em `desktop/README.md`
   do conteúdo em y=0 — a primeira tentativa deixava os botões nativos
   sobrepostos na lista de membros.
 
+## Janelinha / picture in picture (19/12/2026, pedido do dono)
+
+Botão direito numa tela, câmera ou no Cinema (Stremio integrado ou YouTube)
+→ "Abrir em janelinha": o vídeo vai pra uma janelinha por cima de tudo,
+inclusive do jogo, que dá pra arrastar e redimensionar.
+
+- **Store** (`src/lib/pip.ts`): alvo (`track` = pessoa + `camera`/`screen`/
+  `screen-2`; ou `cinema` + índice) e a janela. `openPip` tem que ser chamado
+  no clique (gesto do usuário). Copia o CSS do app (`<link>`/`<style>`) e as
+  classes do `<html>`/`<body>` pra janelinha. Recarregar a página fecha.
+- **Como a janela nasce**: desktop = `window.open("about:blank",
+  "macacall-pip")`; o `main.js` só deixa abrir esse nome e devolve janela sem
+  moldura, `alwaysOnTop` nível `screen-saver` (reafirmado a cada 3 s, igual ao
+  overlay), `focusable: false` (clicar nela não tira o foco do jogo), 16:9,
+  fora da barra de tarefas, sem pai (esconder o app na bandeja não leva ela).
+  Tamanho/lugar ficam em `pip-bounds.json` (userData); padrão 480x270 no canto
+  de baixo à direita. Navegador = Document Picture-in-Picture (Chrome/Edge);
+  sem ele (Firefox/Safari) e no desktop antigo (sem `macacallDesktop.pip`) a
+  opção não aparece. **O Document PiP existe no Electron 43 mas nunca abre**
+  (testado: a promessa não resolve) -- por isso o desktop usa o window.open.
+- **Desenho** (`PipHost.tsx`, montado no `CallLiveKitSession` dentro do
+  `CinemaProvider`, fora do palco): `createPortal` na janelinha (mesma origem,
+  mesmo processo: React, contexto do LiveKit e eventos funcionam lá). Trocar
+  o app pro #geral ou recolher o palco não fecha a janelinha; sair da call,
+  a tela parar (3 s de tolerância, republicar dura ~1 s) ou o Cinema acabar
+  fecha.
+  - Tela/câmera: `VideoTrack` com a **mesma faixa** do LiveKit (nenhum
+    download ou decode a mais); o som continua saindo da janela principal e o
+    volume da janelinha é o mesmo salvo do quadro (`saveVolume`). Abrir de uma
+    tela em prévia já começa a assistir.
+  - Cinema: o **próprio player** muda pra janelinha (remonta: alguns segundos
+    carregando e sincroniza com a sala; o `getTime` devolve `undefined` até o
+    primeiro sync, então não puxa ninguém pro início). Um download, um decode,
+    controles iguais. Na grade fica "Passando na janelinha" + "Trazer de
+    volta". Trocar stream/link abre na janela principal.
+  - YouTube na janelinha: as mensagens do iframe chegam na janelinha, então o
+    `pip.ts` repassa as de `www.youtube.com` pra janela principal (onde a
+    IFrame API está). **Não testado** (YouTube bloqueado no ambiente de teste).
+- **Arrastar/redimensionar no desktop**: janela sem foco não tem barra pra
+  arrastar. O site manda `pip-move-start` ("move" ou "resize") depois de 5 px
+  de movimento (clique continua clique) e `pip-move-end` ao soltar; o
+  `main.js` segue o cursor a cada 8 ms (`screen.getCursorScreenPoint`), limite
+  de 60 s se o "soltou" se perder. Redimensionar pelo canto de baixo à direita,
+  sempre 16:9, 240 a 1600 px.
+- **Tela cheia exclusiva** esconde qualquer janela (overlay também): a
+  janelinha aparece por cima de jogo em janela ou sem borda.
+- **Testado** (19/12, Linux com Xvfb, LiveKit local, dois Electron, mouse de
+  verdade via XTest): câmera, tela e Cinema (MP4 de um addon falso) na
+  janelinha tocando; arrastar e redimensionar; X e "Trazer de volta"; mudar
+  pro #geral; app escondido na bandeja com a janelinha tocando; desktop sem a
+  ponte não mostra a opção. **Não testado**: Windows de verdade (nível do
+  topo sobre jogo, foco), YouTube, Document PiP no Chrome.
+
 ## Performance da interface (16/12/2026)
 
 Revisão de fluidez sem mexer em áudio, transmissão ou desktop. Regras pra não
