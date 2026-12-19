@@ -21,6 +21,7 @@ import { searchCatalog, type StremioEpisode, type StremioItem } from "@/lib/stre
 import {
   findPortuguese,
   getDetails,
+  imgSrc,
   loadRows,
   localize,
   metahub,
@@ -246,7 +247,7 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions, initial
 
 /* ---------------------------------- topo ----------------------------------- */
 
-function TopBar({
+const TopBar = memo(function TopBar({
   query,
   onQuery,
   actions,
@@ -266,7 +267,7 @@ function TopBar({
       <Clapperboard className="h-5 w-5 text-secondary" />
       <p className="font-bold text-white">Cinema</p>
       <div className="ml-auto flex items-center gap-3">
-        <label className="flex w-64 items-center gap-2 rounded-full border border-white/15 bg-black/40 px-3 py-1.5 text-sm backdrop-blur focus-within:border-white/40">
+        <label className="flex w-64 items-center gap-2 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 text-sm focus-within:border-white/40">
           <Search className="h-4 w-4 text-white/60" />
           <input
             value={query}
@@ -284,11 +285,11 @@ function TopBar({
       </div>
     </div>
   );
-}
+});
 
 /* --------------------------------- destaque -------------------------------- */
 
-function Hero({
+const Hero = memo(function Hero({
   items,
   paused,
   onPlay,
@@ -305,7 +306,19 @@ function Hero({
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const [muted, setMuted] = useState(true);
+  // Rolou pras fileiras: o trailer pausa (vídeo tocando escondido gasta placa
+  // de vídeo e processador à toa) e volta de onde parou ao subir.
+  const [inView, setInView] = useState(true);
+  const boxRef = useRef<HTMLDivElement>(null);
   const base = items[idx];
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setInView(e.intersectionRatio > 0.35), { threshold: [0, 0.35, 1] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [base]);
 
   useEffect(() => {
     setFull(null);
@@ -336,21 +349,26 @@ function Hero({
     return <div className="h-[58vh] min-h-[340px] animate-pulse bg-card-2" />;
   }
   const item = show(full ?? base);
-  const trailer = trailerOn && !paused && !failed ? item.trailer : undefined;
+  const trailer = trailerOn && !failed ? item.trailer : undefined;
+  const active = !paused && inView;
   const visible = Boolean(trailer && playing);
   const trailerIds = item.trailers ?? (item.trailer ? [item.trailer] : []);
 
   return (
-    <div className="relative h-[58vh] min-h-[340px] overflow-hidden bg-black">
+    <div ref={boxRef} className="relative h-[58vh] min-h-[340px] overflow-hidden bg-black">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={item.background}
+        {...imgSrc(item.background, "backdrop")}
+        sizes="min(100vw, 1280px)"
         alt=""
+        decoding="async"
         className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${
           visible ? "opacity-0" : "opacity-100"
         }`}
       />
-      {trailer && <TrailerBg key={trailer} ids={trailerIds} muted={muted} visible={visible} onState={onTrailer} />}
+      {trailer && (
+        <TrailerBg key={trailer} ids={trailerIds} muted={muted} visible={visible} active={active} onState={onTrailer} />
+      )}
       <div className="absolute inset-0 bg-gradient-to-r from-card via-card/60 to-transparent" />
       <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-card to-transparent" />
 
@@ -371,7 +389,7 @@ function Hero({
           <button
             type="button"
             onClick={() => onInfo(item)}
-            className="flex items-center gap-2 rounded-lg bg-white/20 px-5 py-2 font-bold text-white backdrop-blur transition hover:bg-white/30"
+            className="flex items-center gap-2 rounded-lg bg-white/25 px-5 py-2 font-bold text-white transition-colors hover:bg-white/35"
           >
             <Info className="h-5 w-5" />
             Mais informações
@@ -404,7 +422,7 @@ function Hero({
       </div>
     </div>
   );
-}
+});
 
 /**
  * Trailer de fundo (sem som, sem controles) pelo player do YouTube: só aparece
@@ -415,18 +433,23 @@ function TrailerBg({
   ids,
   muted,
   visible,
+  active,
   onState,
 }: {
   ids: string[];
   muted: boolean;
   visible: boolean;
+  /** false: pausa (fora da tela ou tela do título aberta). */
+  active: boolean;
   onState: (s: "playing" | "error") => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<YTPlayer | null>(null);
   const cb = useRef(onState);
+  const activeRef = useRef(active);
   useEffect(() => {
     cb.current = onState;
+    activeRef.current = active;
   });
 
   const [n, setN] = useState(0);
@@ -448,7 +471,7 @@ function TrailerBg({
           width: "100%",
           height: "100%",
           playerVars: {
-            autoplay: 1,
+            autoplay: activeRef.current ? 1 : 0,
             mute: 1,
             controls: 0,
             loop: 1,
@@ -462,7 +485,8 @@ function TrailerBg({
           events: {
             onReady: () => {
               player.current?.mute();
-              player.current?.playVideo();
+              if (activeRef.current) player.current?.playVideo();
+              else player.current?.pauseVideo();
             },
             onStateChange: (e) => {
               if (e.data === YT_STATE.PLAYING) cb.current("playing");
@@ -487,6 +511,17 @@ function TrailerBg({
     if (muted) p.mute();
     else p.unMute();
   }, [muted]);
+
+  useEffect(() => {
+    const p = player.current;
+    if (!p) return;
+    try {
+      if (active) p.playVideo();
+      else p.pauseVideo();
+    } catch {
+      // player ainda não pronto: o onReady olha `activeRef`.
+    }
+  }, [active]);
 
   return (
     <div
@@ -535,7 +570,9 @@ function Scroller({ title, children }: { title: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const by = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.85, behavior: "smooth" });
   return (
-    <section className="group/row">
+    // Fileira fora da tela não é desenhada (content-visibility); o tamanho
+    // reservado evita a barra de rolagem pular.
+    <section className="group/row [contain-intrinsic-block-size:auto_265px] [content-visibility:auto]">
       <h3 className="mb-2 px-6 text-lg font-bold text-white">{title}</h3>
       <div className="relative">
         <div ref={ref} className="no-scrollbar flex gap-2 overflow-x-auto scroll-smooth px-6 pb-1">
@@ -572,7 +609,7 @@ const PosterRow = memo(function PosterRow({ row, ...h }: { row: CatalogRow } & C
   );
 });
 
-function PosterCard({ m, onEnter, onLeave, onOpen, wide = false }: { m: CatalogMeta; wide?: boolean } & CardHandlers) {
+const PosterCard = memo(function PosterCard({ m, onEnter, onLeave, onOpen, wide = false }: { m: CatalogMeta; wide?: boolean } & CardHandlers) {
   const [broken, setBroken] = useState(false);
   return (
     <button
@@ -580,14 +617,15 @@ function PosterCard({ m, onEnter, onLeave, onOpen, wide = false }: { m: CatalogM
       onMouseEnter={(e) => onEnter(m, e.currentTarget)}
       onMouseLeave={onLeave}
       onClick={() => onOpen(m)}
-      className={`relative shrink-0 overflow-hidden rounded-md bg-card-2 transition hover:ring-2 hover:ring-white/70 ${
+      className={`relative shrink-0 overflow-hidden rounded-md bg-card-2 transition-shadow hover:ring-2 hover:ring-white/70 ${
         wide ? "aspect-[2/3] w-full" : "aspect-[2/3] w-[150px]"
       }`}
     >
       {m.poster && !broken ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={m.poster}
+          {...imgSrc(m.poster, "poster")}
+          sizes={wide ? "200px" : "150px"}
           alt={m.name}
           loading="lazy"
           decoding="async"
@@ -599,7 +637,7 @@ function PosterCard({ m, onEnter, onLeave, onOpen, wide = false }: { m: CatalogM
       )}
     </button>
   );
-}
+});
 
 function ContinueRow({
   recent,
@@ -617,7 +655,7 @@ function ContinueRow({
           <button
             type="button"
             onClick={() => onPick(r)}
-            className="relative block aspect-video w-full overflow-hidden rounded-md bg-card-2 transition hover:ring-2 hover:ring-white/70"
+            className="relative block aspect-video w-full overflow-hidden rounded-md bg-card-2 transition-shadow hover:ring-2 hover:ring-white/70"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -745,7 +783,13 @@ function HoverCard({
     >
       <button type="button" onClick={onInfo} className="relative block aspect-video w-full bg-black">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={m.background ?? m.poster} alt="" className="h-full w-full object-cover" />
+        <img
+          {...imgSrc(m.background ?? m.poster, m.background ? "backdrop" : "poster")}
+          sizes={`${Math.round(w)}px`}
+          alt=""
+          decoding="async"
+          className="h-full w-full object-cover"
+        />
         <span className="absolute inset-0 bg-gradient-to-t from-card via-transparent to-transparent" />
         <span className="absolute bottom-2 left-3 right-3">
           <Title m={m} className="max-h-14 max-w-[60%]" textClass="text-xl" />
@@ -872,7 +916,13 @@ function Detail({
         ) : (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={m.background ?? m.poster} alt="" className="absolute inset-0 h-full w-full object-cover" />
+            <img
+              {...imgSrc(m.background ?? m.poster, m.background ? "backdrop" : "poster")}
+              sizes="min(100vw, 1280px)"
+              alt=""
+              decoding="async"
+              className="absolute inset-0 h-full w-full object-cover"
+            />
             <div className="absolute inset-0 bg-gradient-to-r from-card via-card/50 to-transparent" />
             <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-card to-transparent" />
             <div className="absolute bottom-8 left-8 max-w-[50%] space-y-4">
@@ -891,7 +941,7 @@ function Detail({
                   <button
                     type="button"
                     onClick={() => setTrailer(true)}
-                    className="flex items-center gap-2 rounded-lg bg-white/20 px-5 py-2 font-bold text-white backdrop-blur transition hover:bg-white/30"
+                    className="flex items-center gap-2 rounded-lg bg-white/25 px-5 py-2 font-bold text-white transition-colors hover:bg-white/35"
                   >
                     <Film className="h-5 w-5" />
                     Trailer
