@@ -403,3 +403,28 @@ async function lookupPortuguese(type: StremioType, imdbId: string, name: string,
   localized.set(imdbId, hit);
   return true;
 }
+
+/* --------------------------------- imagens --------------------------------- */
+
+/**
+ * O FenixFlix manda pôster/fundo do TMDB em 500px ou no tamanho original, e o
+ * cartão mostra 150px: decodificar 6x mais pixels que o necessário pesa na
+ * rolagem (e na placa de vídeo, que também está cuidando da call). Pro TMDB,
+ * monta um `srcSet` com os tamanhos que o CDN tem e o navegador escolhe o menor
+ * que fica nítido na tela (leva em conta o zoom/DPI). Outros CDNs: URL igual.
+ */
+const TMDB = /^(https?:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w\d+)(\/.+)$/;
+const TMDB_W = { poster: [185, 342, 500], backdrop: [300, 780, 1280] } as const;
+
+export type ImgKind = keyof typeof TMDB_W;
+
+export function imgSrc(url: string | undefined, kind: ImgKind): { src?: string; srcSet?: string } {
+  if (!url) return {};
+  const m = TMDB.exec(url);
+  if (!m) return { src: url };
+  const ws = TMDB_W[kind];
+  return {
+    src: `${m[1]}w${ws[ws.length - 1]}${m[2]}`,
+    srcSet: ws.map((w) => `${m[1]}w${w}${m[2]} ${w}w`).join(", "),
+  };
+}
