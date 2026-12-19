@@ -7,6 +7,7 @@ import { CinemaPanel } from "@/components/CinemaPanel";
 import { CinemaCtxForTest } from "@/components/CinemaProvider";
 import type { CinemaSync } from "@/hooks/useCinemaSync";
 import { rememberWatch } from "@/lib/cinemaRecent";
+import { PerfHud } from "./PerfHud";
 
 export default function TesteCinema() {
   const [log, setLog] = useState<string>("");
@@ -37,6 +38,7 @@ export default function TesteCinema() {
         </button>
         <pre id="start-log" className="mt-3 whitespace-pre-wrap text-xs">{log || "nada iniciado"}</pre>
         {open && <CinemaPanel onClose={() => setOpen(false)} />}
+        <PerfHud />
       </main>
     </CinemaCtxForTest.Provider>
   );
