@@ -1,0 +1,272 @@
+/**
+ * Dados do catálogo "estilo streaming" do Cinema: fileiras (Em alta, séries,
+ * catálogos dos addons, gêneros) e os detalhes de um título (fundo, logo,
+ * nota, duração, elenco, trailer do YouTube e episódios com sinopse). Tudo vem
+ * dos addons instalados (Cinemeta + os do dono); nada é salvo fora da memória.
+ */
+import {
+  CINEMETA,
+  baseUrl,
+  browsable,
+  eachAddon,
+  fetchJson,
+  getManifest,
+  loadAddons,
+  supports,
+  withTimeout,
+  type AddonRef,
+  type StremioEpisode,
+  type StremioItem,
+  type StremioType,
+} from "@/lib/stremio";
+
+export type CatalogMeta = StremioItem & {
+  background?: string;
+  logo?: string;
+  /** Nota do IMDb ("8.8"). */
+  rating?: string;
+  /** "2h 28min" (filme). */
+  runtime?: string;
+  genres?: string[];
+  cast?: string[];
+  director?: string[];
+  /** id do vídeo do YouTube. */
+  trailer?: string;
+};
+
+export type CatalogRow = { key: string; title: string; items: CatalogMeta[] };
+
+export type CatalogEpisode = StremioEpisode & { overview?: string };
+
+type RawLink = { name?: string; category?: string };
+type RawMeta = {
+  id?: string;
+  imdb_id?: string;
+  name?: string;
+  poster?: string;
+  background?: string;
+  logo?: string;
+  description?: string;
+  releaseInfo?: string;
+  year?: string | number;
+  imdbRating?: string | number;
+  runtime?: string;
+  genres?: string[];
+  genre?: string[];
+  cast?: string[];
+  director?: string[] | string;
+  links?: RawLink[];
+  trailers?: { source?: string; type?: string }[];
+  trailerStreams?: { ytId?: string }[];
+  videos?: {
+    id?: string;
+    season?: number;
+    episode?: number;
+    number?: number;
+    title?: string;
+    name?: string;
+    thumbnail?: string;
+    released?: string;
+    overview?: string;
+    description?: string;
+  }[];
+};
+
+const YT_ID = /^[A-Za-z0-9_-]{11}$/;
+const ROW_DEADLINE_MS = 12_000;
+const ROW_MAX = 30;
+
+function fmtRuntime(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const min = Number(raw.match(/\d+/)?.[0]);
+  if (!min || !/min/i.test(raw)) return raw;
+  const h = Math.floor(min / 60);
+  return h ? `${h}h ${String(min % 60).padStart(2, "0")}min` : `${min}min`;
+}
+
+function linksOf(m: RawMeta, category: string) {
+  return (m.links ?? []).filter((l) => l.category === category && l.name).map((l) => l.name!);
+}
+
+function toMeta(m: RawMeta, type: StremioType): CatalogMeta | null {
+  const imdbId = m.imdb_id ?? m.id;
+  if (!imdbId || !m.name) return null;
+  const trailer =
+    m.trailerStreams?.find((t) => t.ytId && YT_ID.test(t.ytId))?.ytId ??
+    m.trailers?.find((t) => t.source && YT_ID.test(t.source))?.source;
+  const genres = m.genres?.length ? m.genres : m.genre?.length ? m.genre : linksOf(m, "Genres");
+  const cast = m.cast?.length ? m.cast : linksOf(m, "Cast");
+  const director = Array.isArray(m.director)
+    ? m.director
+    : m.director
+      ? [m.director]
+      : linksOf(m, "Directors");
+  return {
+    id: m.id ?? imdbId,
+    type,
+    imdbId,
+    name: m.name,
+    poster: m.poster,
+    description: m.description,
+    year: m.releaseInfo ?? (m.year !== undefined ? String(m.year) : undefined),
+    background: m.background,
+    logo: m.logo,
+    rating: m.imdbRating ? String(m.imdbRating) : undefined,
+    runtime: type === "movie" ? fmtRuntime(m.runtime) : undefined,
+    genres: genres.length ? genres : undefined,
+    cast: cast.length ? cast.slice(0, 8) : undefined,
+    director: director.length ? director : undefined,
+    trailer,
+  };
+}
+
+/* --------------------------------- fileiras -------------------------------- */
+
+type RowSpec = { key: string; title: string; addon: AddonRef; type: StremioType; path: string };
+
+const GENRES: [string, string][] = [
+  ["Action", "Ação"],
+  ["Comedy", "Comédia"],
+  ["Horror", "Terror"],
+  ["Animation", "Animação"],
+  ["Sci-Fi", "Ficção científica"],
+];
+
+const rowCache = new Map<string, CatalogMeta[]>();
+
+async function rowSpecs(): Promise<RowSpec[]> {
+  const specs: RowSpec[] = [
+    { key: "top-movie", title: "Filmes em alta", addon: CINEMETA, type: "movie", path: "catalog/movie/top.json" },
+    { key: "top-series", title: "Séries em alta", addon: CINEMETA, type: "series", path: "catalog/series/top.json" },
+  ];
+  // Catálogos dos outros addons (ex.: populares/recentes do FenixFlix), no meio.
+  const others = loadAddons().filter((a) => a.url !== CINEMETA.url);
+  const extra = await Promise.all(
+    others.map(async (addon) => {
+      try {
+        const m = await getManifest(addon);
+        if (!supports(m, "catalog", "movie", "") && !supports(m, "catalog", "series", "")) return [];
+        return (m.catalogs ?? [])
+          .filter((c) => (c.type === "movie" || c.type === "series") && browsable(c))
+          .slice(0, 4)
+          .map(
+            (c): RowSpec => ({
+              key: `${addon.url}|${c.type}|${c.id}`,
+              title: `${c.name || c.id}${c.type === "series" ? " (séries)" : " (filmes)"}`,
+              addon,
+              type: c.type as StremioType,
+              path: `catalog/${c.type}/${encodeURIComponent(c.id)}.json`,
+            }),
+          );
+      } catch {
+        return [];
+      }
+    }),
+  );
+  specs.push(...extra.flat());
+  for (const [g, label] of GENRES) {
+    specs.push({
+      key: `genre-${g}`,
+      title: label,
+      addon: CINEMETA,
+      type: "movie",
+      path: `catalog/movie/top/genre=${encodeURIComponent(g)}.json`,
+    });
+  }
+  return specs;
+}
+
+/**
+ * Carrega as fileiras em paralelo; `onUpdate` recebe a lista na ordem certa
+ * cada vez que uma chega (fileira que falha ou vem vazia some).
+ */
+export async function loadRows(signal: AbortSignal, onUpdate: (rows: CatalogRow[]) => void) {
+  const specs = await rowSpecs();
+  const got: (CatalogRow | null | undefined)[] = specs.map(() => undefined);
+  const emit = () => {
+    if (!signal.aborted) onUpdate(got.filter((r): r is CatalogRow => Boolean(r && r.items.length)));
+  };
+  await Promise.all(
+    specs.map(async (s, i) => {
+      const url = `${baseUrl(s.addon)}/${s.path}`;
+      try {
+        let items = rowCache.get(url);
+        if (!items) {
+          const data = await fetchJson<{ metas?: RawMeta[] }>(url, withTimeout(signal, ROW_DEADLINE_MS));
+          items = (data.metas ?? [])
+            .map((m) => toMeta(m, s.type))
+            .filter((x): x is CatalogMeta => x !== null)
+            .slice(0, ROW_MAX);
+          rowCache.set(url, items);
+        }
+        got[i] = { key: s.key, title: s.title, items };
+      } catch {
+        got[i] = null;
+      }
+      emit();
+    }),
+  );
+}
+
+/* --------------------------------- detalhes -------------------------------- */
+
+const detailCache = new Map<string, Promise<{ meta: CatalogMeta | null; episodes: CatalogEpisode[] }>>();
+
+/**
+ * Detalhes de um título juntando o que cada addon sabe: a base é a meta mais
+ * completa (Cinemeta), a sinopse prefere a de outro addon (costuma vir em
+ * português) e os episódios vêm de quem tiver mais.
+ */
+export function getDetails(type: StremioType, imdbId: string) {
+  const k = `${type}:${imdbId}`;
+  let p = detailCache.get(k);
+  if (!p) {
+    p = loadDetails(type, imdbId);
+    p.catch(() => detailCache.delete(k));
+    detailCache.set(k, p);
+  }
+  return p;
+}
+
+async function loadDetails(type: StremioType, imdbId: string) {
+  const { items } = await eachAddon<{ addon: string; meta: RawMeta }>("meta", type, imdbId, async (addon, base) => {
+    const data = await fetchJson<{ meta?: RawMeta }>(
+      `${base}/meta/${type}/${encodeURIComponent(imdbId)}.json`,
+      AbortSignal.timeout(ROW_DEADLINE_MS),
+    );
+    return data.meta ? [{ addon: addon.url, meta: data.meta }] : [];
+  });
+  if (!items.length) return { meta: null, episodes: [] };
+  const cinemeta = items.find((x) => x.addon === CINEMETA.url)?.meta;
+  const base = cinemeta ?? items[0].meta;
+  const meta = toMeta(base, type);
+  const localized = items.find((x) => x.addon !== CINEMETA.url && x.meta.description?.trim())?.meta.description;
+  if (meta && localized) meta.description = localized;
+  if (meta && !meta.background) meta.background = items.find((x) => x.meta.background)?.meta.background;
+
+  const withVideos = [...items].sort((a, b) => (b.meta.videos?.length ?? 0) - (a.meta.videos?.length ?? 0))[0];
+  const episodes = (withVideos.meta.videos ?? [])
+    .map((v): CatalogEpisode | null => {
+      const episode = v.episode ?? v.number;
+      if (typeof v.season !== "number" || typeof episode !== "number" || !v.id) return null;
+      return {
+        id: v.id,
+        season: v.season,
+        episode,
+        title: v.title ?? v.name ?? `Episódio ${episode}`,
+        thumbnail: v.thumbnail,
+        released: v.released,
+        overview: v.overview ?? v.description,
+      };
+    })
+    .filter((e): e is CatalogEpisode => e !== null)
+    .sort((a, b) => (a.season || 999) - (b.season || 999) || a.episode - b.episode);
+  return { meta, episodes };
+}
+
+/** Imagens de fundo/logo pelo id do IMDb (mesmo CDN que o Cinemeta usa). */
+export const metahub = {
+  background: (imdbId: string) => `https://images.metahub.space/background/medium/${imdbId}/img`,
+  logo: (imdbId: string) => `https://images.metahub.space/logo/medium/${imdbId}/img`,
+  poster: (imdbId: string) => `https://images.metahub.space/poster/medium/${imdbId}/img`,
+};

@@ -134,3 +134,27 @@ button:disabled {
   color: #fff;
   font-size: 1.15em;
 }
+
+/* Fileiras do catálogo do Cinema: rolam pro lado sem barra (setas no hover). */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Prévia ao passar o mouse num pôster do catálogo do Cinema. */
+@keyframes hover-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.hover-pop {
+  animation: hover-pop 160ms ease-out;
+  transform-origin: center;
+}

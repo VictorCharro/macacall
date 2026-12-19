@@ -11,7 +11,7 @@ export type StremioType = "movie" | "series";
 export type AddonRef = { url: string; name: string };
 
 type ResourceDef = string | { name: string; types?: string[]; idPrefixes?: string[] };
-type CatalogDef = {
+export type CatalogDef = {
   type: string;
   id: string;
   name?: string;
@@ -220,7 +220,7 @@ function writeJson(key: string, value: unknown) {
 const DIRECT_TIMEOUT_MS = 30_000;
 const PROXY_TIMEOUT_MS = 40_000;
 
-function withTimeout(signal: AbortSignal | undefined, ms: number) {
+export function withTimeout(signal: AbortSignal | undefined, ms: number) {
   const t = AbortSignal.timeout(ms);
   return signal ? AbortSignal.any([signal, t]) : t;
 }
@@ -248,7 +248,7 @@ async function request(url: string, signal?: AbortSignal): Promise<Response> {
   return res;
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+export async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await request(url, signal)).json() as Promise<T>;
 }
 
@@ -302,11 +302,11 @@ export function getManifest(addon: AddonRef): Promise<AddonManifest> {
   return p;
 }
 
-function baseUrl(addon: AddonRef) {
+export function baseUrl(addon: AddonRef) {
   return addon.url.replace(/\/manifest\.json(\?.*)?$/i, "");
 }
 
-function supports(m: AddonManifest, resource: string, type: string, id: string) {
+export function supports(m: AddonManifest, resource: string, type: string, id: string) {
   for (const r of m.resources) {
     const name = typeof r === "string" ? r : r.name;
     if (name !== resource) continue;
@@ -339,7 +339,7 @@ function errText(e: unknown) {
  * demoram entram no relatório. `onUpdate` é chamado a cada addon que responde,
  * pra tela mostrar resultado parcial sem esperar o mais lento.
  */
-async function eachAddon<T>(
+export async function eachAddon<T>(
   resource: string,
   type: string,
   id: string,
@@ -412,7 +412,7 @@ function searchable(c: CatalogDef) {
   return Boolean(c.extra?.some((e) => e.name === "search") || c.extraSupported?.includes("search"));
 }
 
-function browsable(c: CatalogDef) {
+export function browsable(c: CatalogDef) {
   return !c.extra?.some((e) => e.isRequired) && !c.extraRequired?.length;
 }
 

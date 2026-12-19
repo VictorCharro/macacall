@@ -1,0 +1,891 @@
+"use client";
+
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clapperboard,
+  Info,
+  Loader2,
+  Play,
+  Search,
+  Star,
+  Volume2,
+  VolumeX,
+  X,
+  Film,
+} from "lucide-react";
+import { canResume, fmtTime, type RecentWatch } from "@/lib/cinemaRecent";
+import { searchCatalog, type StremioEpisode, type StremioItem } from "@/lib/stremio";
+import { getDetails, loadRows, metahub, type CatalogEpisode, type CatalogMeta, type CatalogRow } from "@/lib/cinemaCatalog";
+
+/**
+ * Catálogo do Cinema no estilo das plataformas de streaming (visual do
+ * MacaCall): destaque com fundo e trailer, fileiras rolando pro lado, prévia
+ * ao passar o mouse e tela do título com sinopse, elenco, trailer e episódios.
+ * Escolher o que assistir chama `onPlay`; os streams continuam vindo dos addons.
+ */
+export type CinemaCatalogProps = {
+  onPlay: (item: StremioItem, episode?: StremioEpisode, resumeAt?: number) => void;
+  recent: RecentWatch[];
+  onForgetRecent?: (imdbId: string) => void;
+  /** Botões do canto direito do topo (abas, fechar). */
+  actions?: ReactNode;
+};
+
+const HOVER_DELAY_MS = 450;
+const TRAILER_DELAY_MS = 3000;
+
+function ytEmbed(id: string, opts: { muted: boolean; controls: boolean }) {
+  const p = new URLSearchParams({
+    autoplay: "1",
+    mute: opts.muted ? "1" : "0",
+    controls: opts.controls ? "1" : "0",
+    loop: "1",
+    playlist: id,
+    rel: "0",
+    playsinline: "1",
+    modestbranding: "1",
+    iv_load_policy: "3",
+    enablejsapi: "1",
+  });
+  return `https://www.youtube-nocookie.com/embed/${id}?${p}`;
+}
+
+function ytCommand(frame: HTMLIFrameElement | null, func: string) {
+  frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args: [] }), "*");
+}
+
+const asMeta = (r: RecentWatch): CatalogMeta => ({
+  id: r.imdbId,
+  type: r.type,
+  imdbId: r.imdbId,
+  name: r.name,
+  poster: r.poster,
+  background: metahub.background(r.imdbId),
+});
+
+function MetaLine({ m, className = "" }: { m: CatalogMeta; className?: string }) {
+  const parts: ReactNode[] = [];
+  if (m.rating) {
+    parts.push(
+      <span key="r" className="inline-flex items-center gap-1 font-bold text-secondary">
+        <Star className="h-3.5 w-3.5 fill-current" />
+        {m.rating}
+      </span>,
+    );
+  }
+  if (m.year) parts.push(<span key="y">{m.year}</span>);
+  if (m.runtime) parts.push(<span key="t">{m.runtime}</span>);
+  parts.push(
+    <span key="k" className="rounded border border-white/25 px-1.5 text-[11px] font-semibold uppercase tracking-wide">
+      {m.type === "series" ? "Série" : "Filme"}
+    </span>,
+  );
+  return <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-white/80 ${className}`}>{parts}</div>;
+}
+
+/* ----------------------------------- raiz ---------------------------------- */
+
+export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions }: CinemaCatalogProps) {
+  const [rows, setRows] = useState<CatalogRow[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<CatalogMeta[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [detail, setDetail] = useState<CatalogMeta | null>(null);
+  const [hover, setHover] = useState<{ item: CatalogMeta; rect: DOMRect } | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const hideTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    loadRows(ac.signal, setRows).catch(() => {});
+    return () => ac.abort();
+  }, []);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setResults(null);
+      setSearching(false);
+      return;
+    }
+    const ac = new AbortController();
+    setSearching(true);
+    const t = window.setTimeout(() => {
+      const lists: Record<string, StremioItem[]> = { movie: [], series: [] };
+      const show = () => setResults([...lists.movie, ...lists.series]);
+      Promise.all(
+        (["movie", "series"] as const).map((type) =>
+          searchCatalog(type, q, ac.signal, (p) => {
+            lists[type] = p.items;
+            show();
+          }),
+        ),
+      )
+        .catch(() => {})
+        .finally(() => {
+          if (!ac.signal.aborted) setSearching(false);
+        });
+    }, 300);
+    return () => {
+      clearTimeout(t);
+      ac.abort();
+    };
+  }, [query]);
+
+  const cancelHover = useCallback(() => {
+    clearTimeout(hoverTimer.current);
+    clearTimeout(hideTimer.current);
+    setHover(null);
+  }, []);
+
+  const onCardEnter = useCallback((item: CatalogMeta, el: HTMLElement) => {
+    clearTimeout(hoverTimer.current);
+    clearTimeout(hideTimer.current);
+    hoverTimer.current = window.setTimeout(() => setHover({ item, rect: el.getBoundingClientRect() }), HOVER_DELAY_MS);
+  }, []);
+
+  const onCardLeave = useCallback(() => {
+    clearTimeout(hoverTimer.current);
+    hideTimer.current = window.setTimeout(() => setHover(null), 150);
+  }, []);
+
+  const openDetail = useCallback(
+    (item: CatalogMeta) => {
+      cancelHover();
+      setDetail(item);
+    },
+    [cancelHover],
+  );
+
+  const play = useCallback(
+    (item: CatalogMeta) => {
+      cancelHover();
+      if (item.type === "movie") {
+        const r = recent.find((x) => x.imdbId === item.imdbId);
+        onPlay(item, undefined, canResume(r) ? r!.time : undefined);
+      } else {
+        // Série: escolher o episódio na tela do título.
+        setDetail(item);
+      }
+    },
+    [cancelHover, onPlay, recent],
+  );
+
+  useEffect(() => () => {
+    clearTimeout(hoverTimer.current);
+    clearTimeout(hideTimer.current);
+  }, []);
+
+  const featured = useMemo(() => (rows?.[0]?.items ?? []).filter((m) => m.background).slice(0, 5), [rows]);
+
+  return (
+    <div className="relative flex h-full min-h-0 flex-col bg-card">
+      <div
+        ref={scrollRef}
+        onScroll={hover ? cancelHover : undefined}
+        className="scroll-hover min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+      >
+        <TopBar query={query} onQuery={setQuery} actions={actions} overHero={!results} />
+        {results ? (
+          <SearchResults
+            results={results}
+            searching={searching}
+            onEnter={onCardEnter}
+            onLeave={onCardLeave}
+            onOpen={openDetail}
+          />
+        ) : (
+          <>
+            <Hero items={featured} paused={Boolean(detail)} onPlay={play} onInfo={openDetail} />
+            <div className="relative z-10 -mt-16 space-y-7 pb-8">
+              {recent.length > 0 && (
+                <ContinueRow recent={recent} onPick={(r) => openDetail(asMeta(r))} onForget={onForgetRecent} />
+              )}
+              {rows === null || rows.length === 0 ? (
+                <RowSkeleton />
+              ) : (
+                rows.map((r) => (
+                  <PosterRow key={r.key} row={r} onEnter={onCardEnter} onLeave={onCardLeave} onOpen={openDetail} />
+                ))
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {hover && !detail && (
+        <HoverCard
+          item={hover.item}
+          rect={hover.rect}
+          onKeep={() => clearTimeout(hideTimer.current)}
+          onLeave={() => setHover(null)}
+          onPlay={() => play(hover.item)}
+          onInfo={() => openDetail(hover.item)}
+        />
+      )}
+
+      {detail && (
+        <Detail
+          item={detail}
+          recent={recent.find((r) => r.imdbId === detail.imdbId)}
+          onClose={() => setDetail(null)}
+          onPlay={onPlay}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------- topo ----------------------------------- */
+
+function TopBar({
+  query,
+  onQuery,
+  actions,
+  overHero,
+}: {
+  query: string;
+  onQuery: (q: string) => void;
+  actions?: ReactNode;
+  overHero: boolean;
+}) {
+  return (
+    <div
+      className={`sticky top-0 z-30 flex items-center gap-3 px-6 py-3 ${
+        overHero ? "-mb-[60px] bg-gradient-to-b from-black/80 to-transparent" : "bg-card"
+      }`}
+    >
+      <Clapperboard className="h-5 w-5 text-secondary" />
+      <p className="font-bold text-white">Cinema</p>
+      <div className="ml-auto flex items-center gap-3">
+        <label className="flex w-64 items-center gap-2 rounded-full border border-white/15 bg-black/40 px-3 py-1.5 text-sm backdrop-blur focus-within:border-white/40">
+          <Search className="h-4 w-4 text-white/60" />
+          <input
+            value={query}
+            onChange={(e) => onQuery(e.target.value)}
+            placeholder="Filmes, séries..."
+            className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/50"
+          />
+          {query && (
+            <button type="button" onClick={() => onQuery("")} aria-label="Limpar" className="text-white/60 hover:text-white">
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </label>
+        {actions}
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------- destaque -------------------------------- */
+
+function Hero({
+  items,
+  paused,
+  onPlay,
+  onInfo,
+}: {
+  items: CatalogMeta[];
+  paused: boolean;
+  onPlay: (m: CatalogMeta) => void;
+  onInfo: (m: CatalogMeta) => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const [trailerOn, setTrailerOn] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [trailerId, setTrailerId] = useState<string | undefined>(undefined);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const item = items[idx];
+
+  useEffect(() => {
+    setTrailerOn(false);
+    setMuted(true);
+    setTrailerId(item?.trailer);
+    if (!item) return;
+    let alive = true;
+    if (!item.trailer) {
+      getDetails(item.type, item.imdbId)
+        .then((d) => {
+          if (alive && d.meta?.trailer) setTrailerId(d.meta.trailer);
+        })
+        .catch(() => {});
+    }
+    const t = window.setTimeout(() => setTrailerOn(true), TRAILER_DELAY_MS);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [item]);
+
+  if (!item) {
+    return <div className="h-[58vh] min-h-[340px] animate-pulse bg-card-2" />;
+  }
+  const showTrailer = trailerOn && trailerId && !paused;
+
+  return (
+    <div className="relative h-[58vh] min-h-[340px] overflow-hidden bg-black">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={item.background}
+        alt=""
+        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${
+          showTrailer ? "opacity-0" : "opacity-100"
+        }`}
+      />
+      {showTrailer && (
+        <iframe
+          ref={frame}
+          key={trailerId}
+          src={ytEmbed(trailerId, { muted: true, controls: false })}
+          title="Trailer"
+          allow="autoplay; encrypted-media"
+          className="pointer-events-none absolute left-1/2 top-1/2 aspect-video w-[135%] -translate-x-1/2 -translate-y-1/2"
+        />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-r from-card via-card/60 to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-card to-transparent" />
+
+      <div className="absolute bottom-24 left-6 max-w-[46%] space-y-3">
+        <Title m={item} className="max-h-28 max-w-[340px]" textClass="text-4xl" />
+        <MetaLine m={item} />
+        {item.genres && <p className="text-sm text-white/70">{item.genres.slice(0, 3).join(" • ")}</p>}
+        {item.description && <p className="line-clamp-3 text-[15px] leading-relaxed text-white/90">{item.description}</p>}
+        <div className="flex gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => onPlay(item)}
+            className="flex items-center gap-2 rounded-lg bg-white px-5 py-2 font-bold text-black transition hover:bg-white/80"
+          >
+            <Play className="h-5 w-5 fill-current" />
+            Assistir
+          </button>
+          <button
+            type="button"
+            onClick={() => onInfo(item)}
+            className="flex items-center gap-2 rounded-lg bg-white/20 px-5 py-2 font-bold text-white backdrop-blur transition hover:bg-white/30"
+          >
+            <Info className="h-5 w-5" />
+            Mais informações
+          </button>
+        </div>
+      </div>
+
+      <div className="absolute bottom-24 right-6 flex items-center gap-3">
+        {showTrailer && (
+          <button
+            type="button"
+            onClick={() => {
+              ytCommand(frame.current, muted ? "unMute" : "mute");
+              setMuted(!muted);
+            }}
+            aria-label={muted ? "Ligar som do trailer" : "Tirar som do trailer"}
+            className="rounded-full border border-white/40 p-2 text-white hover:bg-white/10"
+          >
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+        )}
+        <div className="flex gap-1.5">
+          {items.map((m, i) => (
+            <button
+              key={m.imdbId}
+              type="button"
+              aria-label={m.name}
+              onClick={() => setIdx(i)}
+              className={`h-1.5 rounded-full transition-all ${i === idx ? "w-6 bg-white" : "w-3 bg-white/35 hover:bg-white/60"}`}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Title({ m, className = "", textClass = "text-2xl" }: { m: CatalogMeta; className?: string; textClass?: string }) {
+  const [broken, setBroken] = useState(false);
+  if (m.logo && !broken) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={m.logo}
+        alt={m.name}
+        onError={() => setBroken(true)}
+        className={`object-contain object-left drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)] ${className}`}
+      />
+    );
+  }
+  return <h2 className={`font-black leading-tight text-white drop-shadow ${textClass}`}>{m.name}</h2>;
+}
+
+/* --------------------------------- fileiras -------------------------------- */
+
+type CardHandlers = {
+  onEnter: (m: CatalogMeta, el: HTMLElement) => void;
+  onLeave: () => void;
+  onOpen: (m: CatalogMeta) => void;
+};
+
+function Scroller({ title, children }: { title: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const by = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.85, behavior: "smooth" });
+  return (
+    <section className="group/row">
+      <h3 className="mb-2 px-6 text-lg font-bold text-white">{title}</h3>
+      <div className="relative">
+        <div ref={ref} className="no-scrollbar flex gap-2 overflow-x-auto scroll-smooth px-6 pb-1">
+          {children}
+        </div>
+        <button
+          type="button"
+          aria-label="Voltar"
+          onClick={() => by(-1)}
+          className="absolute inset-y-0 left-0 hidden w-10 items-center justify-center bg-gradient-to-r from-card to-transparent text-white group-hover/row:flex"
+        >
+          <ChevronLeft className="h-7 w-7" />
+        </button>
+        <button
+          type="button"
+          aria-label="Avançar"
+          onClick={() => by(1)}
+          className="absolute inset-y-0 right-0 hidden w-10 items-center justify-center bg-gradient-to-l from-card to-transparent text-white group-hover/row:flex"
+        >
+          <ChevronRight className="h-7 w-7" />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const PosterRow = memo(function PosterRow({ row, ...h }: { row: CatalogRow } & CardHandlers) {
+  return (
+    <Scroller title={row.title}>
+      {row.items.map((m) => (
+        <PosterCard key={m.imdbId} m={m} {...h} />
+      ))}
+    </Scroller>
+  );
+});
+
+function PosterCard({ m, onEnter, onLeave, onOpen, wide = false }: { m: CatalogMeta; wide?: boolean } & CardHandlers) {
+  return (
+    <button
+      type="button"
+      onMouseEnter={(e) => onEnter(m, e.currentTarget)}
+      onMouseLeave={onLeave}
+      onClick={() => onOpen(m)}
+      className={`relative shrink-0 overflow-hidden rounded-md bg-card-2 transition hover:ring-2 hover:ring-white/70 ${
+        wide ? "aspect-[2/3] w-full" : "aspect-[2/3] w-[150px]"
+      }`}
+    >
+      {m.poster ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={m.poster} alt={m.name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+      ) : (
+        <span className="flex h-full items-center justify-center p-2 text-center text-sm font-semibold text-muted">{m.name}</span>
+      )}
+    </button>
+  );
+}
+
+function ContinueRow({
+  recent,
+  onPick,
+  onForget,
+}: {
+  recent: RecentWatch[];
+  onPick: (r: RecentWatch) => void;
+  onForget?: (imdbId: string) => void;
+}) {
+  return (
+    <Scroller title="Continuar assistindo">
+      {recent.map((r) => (
+        <div key={r.imdbId} className="group/card relative w-[260px] shrink-0">
+          <button
+            type="button"
+            onClick={() => onPick(r)}
+            className="relative block aspect-video w-full overflow-hidden rounded-md bg-card-2 transition hover:ring-2 hover:ring-white/70"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={metahub.background(r.imdbId)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onError={(e) => {
+                if (r.poster && e.currentTarget.src !== r.poster) e.currentTarget.src = r.poster;
+              }}
+              className="h-full w-full object-cover"
+            />
+            <span className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/10 to-transparent" />
+            <span className="absolute inset-0 flex items-center justify-center opacity-0 transition group-hover/card:opacity-100">
+              <span className="rounded-full border-2 border-white bg-black/50 p-2.5">
+                <Play className="h-6 w-6 fill-white text-white" />
+              </span>
+            </span>
+            <span className="absolute inset-x-3 bottom-2 text-left">
+              <span className="block truncate text-sm font-bold text-white">{r.name}</span>
+              <span className="block text-xs text-white/75">
+                {r.type === "series" && r.season !== undefined ? `T${r.season} E${r.episode} • ` : ""}
+                {r.ended ? "terminou" : `parou em ${fmtTime(r.time)}`}
+              </span>
+            </span>
+          </button>
+          {onForget && (
+            <button
+              type="button"
+              onClick={() => onForget(r.imdbId)}
+              aria-label="Tirar da lista"
+              className="absolute right-1.5 top-1.5 hidden rounded-full bg-black/70 p-1 text-white group-hover/card:block"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      ))}
+    </Scroller>
+  );
+}
+
+function RowSkeleton() {
+  return (
+    <div className="space-y-7">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="px-6">
+          <div className="mb-2 h-5 w-40 rounded bg-card-2" />
+          <div className="flex gap-2 overflow-hidden">
+            {Array.from({ length: 8 }, (_, j) => (
+              <div key={j} className="aspect-[2/3] w-[150px] shrink-0 animate-pulse rounded-md bg-card-2" />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SearchResults({
+  results,
+  searching,
+  ...h
+}: { results: CatalogMeta[]; searching: boolean } & CardHandlers) {
+  return (
+    <div className="px-6 pb-8 pt-2">
+      <p className="mb-3 flex items-center gap-2 text-sm text-muted">
+        {searching && <Loader2 className="h-4 w-4 animate-spin" />}
+        {results.length ? `${results.length} resultados` : searching ? "Buscando..." : "Nada encontrado"}
+      </p>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
+        {results.map((m) => (
+          <PosterCard key={`${m.type}-${m.imdbId}`} m={m} wide {...h} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------- prévia ao passar o mouse ---------------------- */
+
+function HoverCard({
+  item,
+  rect,
+  onKeep,
+  onLeave,
+  onPlay,
+  onInfo,
+}: {
+  item: CatalogMeta;
+  rect: DOMRect;
+  onKeep: () => void;
+  onLeave: () => void;
+  onPlay: () => void;
+  onInfo: () => void;
+}) {
+  const [m, setM] = useState(item);
+  useEffect(() => {
+    let alive = true;
+    // Busca só se faltar algo (o catálogo do Cinemeta já traz quase tudo).
+    if (!item.background || !item.description || !item.rating) {
+      getDetails(item.type, item.imdbId)
+        .then((d) => {
+          if (alive && d.meta) setM({ ...d.meta, ...stripEmpty(item), description: d.meta.description ?? item.description });
+        })
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [item]);
+
+  const w = Math.max(320, rect.width * 2.2);
+  const left = Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), window.innerWidth - w - 8);
+  const top = Math.min(Math.max(8, rect.top - 40), window.innerHeight - 440);
+
+  return createPortal(
+    <div
+      onMouseEnter={onKeep}
+      onMouseLeave={onLeave}
+      style={{ left, top, width: w }}
+      className="hover-pop fixed z-[70] overflow-hidden rounded-xl border border-white/10 bg-card shadow-[0_12px_40px_rgba(0,0,0,0.7)]"
+    >
+      <button type="button" onClick={onInfo} className="relative block aspect-video w-full bg-black">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={m.background ?? m.poster} alt="" className="h-full w-full object-cover" />
+        <span className="absolute inset-0 bg-gradient-to-t from-card via-transparent to-transparent" />
+        <span className="absolute bottom-2 left-3 right-3">
+          <Title m={m} className="max-h-14 max-w-[60%]" textClass="text-xl" />
+        </span>
+      </button>
+      <div className="space-y-2.5 px-4 pb-4 pt-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onPlay}
+            aria-label="Assistir"
+            className="rounded-full bg-white p-2 text-black transition hover:bg-white/80"
+          >
+            <Play className="h-5 w-5 fill-current" />
+          </button>
+          <button
+            type="button"
+            onClick={onInfo}
+            className="flex items-center gap-1.5 rounded-full border border-white/40 px-3 py-1.5 text-sm font-semibold text-white hover:border-white"
+          >
+            <Info className="h-4 w-4" />
+            Detalhes
+          </button>
+          {m.trailer && (
+            <span className="ml-auto inline-flex items-center gap-1 text-xs text-white/60">
+              <Film className="h-4 w-4" /> trailer
+            </span>
+          )}
+        </div>
+        <MetaLine m={m} />
+        {m.genres && <p className="text-xs text-white/70">{m.genres.slice(0, 3).join(" • ")}</p>}
+        {m.description && <p className="line-clamp-4 text-[13px] leading-snug text-white/85">{m.description}</p>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function stripEmpty<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "")) as Partial<T>;
+}
+
+/* ------------------------------ tela do título ----------------------------- */
+
+function Detail({
+  item,
+  recent,
+  onClose,
+  onPlay,
+}: {
+  item: CatalogMeta;
+  recent?: RecentWatch;
+  onClose: () => void;
+  onPlay: CinemaCatalogProps["onPlay"];
+}) {
+  const [m, setM] = useState<CatalogMeta>(item);
+  const [episodes, setEpisodes] = useState<CatalogEpisode[] | null>(item.type === "series" ? null : []);
+  const [trailer, setTrailer] = useState(false);
+  const [season, setSeason] = useState<number | null>(recent?.season ?? null);
+
+  useEffect(() => {
+    let alive = true;
+    getDetails(item.type, item.imdbId)
+      .then((d) => {
+        if (!alive) return;
+        if (d.meta) setM({ ...item, ...stripEmpty(d.meta) });
+        setEpisodes(d.episodes);
+      })
+      .catch(() => alive && setEpisodes([]));
+    return () => {
+      alive = false;
+    };
+  }, [item]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    }
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+
+  const seasons = useMemo(() => [...new Set((episodes ?? []).map((e) => e.season))].sort((a, b) => (a || 999) - (b || 999)), [episodes]);
+  const curSeason = season ?? seasons.find((s) => s > 0) ?? seasons[0];
+  const shown = (episodes ?? []).filter((e) => e.season === curSeason);
+  const resumeEp =
+    recent && recent.type === "series" ? episodes?.find((e) => e.season === recent.season && e.episode === recent.episode) : undefined;
+  const firstEp = episodes?.find((e) => e.season === curSeason) ?? episodes?.[0];
+
+  const mainPlay = () => {
+    if (m.type === "movie") onPlay(m, undefined, canResume(recent) ? recent!.time : undefined);
+    else if (resumeEp) onPlay(m, resumeEp, canResume(recent) ? recent!.time : undefined);
+    else if (firstEp) onPlay(m, firstEp);
+  };
+  const playLabel =
+    m.type === "movie"
+      ? canResume(recent)
+        ? `Continuar de ${fmtTime(recent!.time)}`
+        : "Assistir"
+      : resumeEp
+        ? `Continuar T${resumeEp.season} E${resumeEp.episode}`
+        : firstEp
+          ? `Assistir T${firstEp.season} E${firstEp.episode}`
+          : "Assistir";
+
+  return (
+    <div className="absolute inset-0 z-40 overflow-y-auto bg-card scroll-hover">
+      <div className="relative aspect-[21/9] max-h-[62vh] w-full overflow-hidden bg-black">
+        {trailer && m.trailer ? (
+          <iframe
+            src={ytEmbed(m.trailer, { muted: false, controls: true })}
+            title={`Trailer de ${m.name}`}
+            allow="autoplay; encrypted-media; fullscreen"
+            allowFullScreen
+            className="absolute inset-0 h-full w-full"
+          />
+        ) : (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={m.background ?? m.poster} alt="" className="absolute inset-0 h-full w-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-r from-card via-card/50 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-card to-transparent" />
+            <div className="absolute bottom-8 left-8 max-w-[50%] space-y-4">
+              <Title m={m} className="max-h-32 max-w-[380px]" textClass="text-4xl" />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={mainPlay}
+                  disabled={m.type === "series" && !firstEp}
+                  className="flex items-center gap-2 rounded-lg bg-white px-5 py-2 font-bold text-black transition hover:bg-white/80 disabled:opacity-50"
+                >
+                  <Play className="h-5 w-5 fill-current" />
+                  {playLabel}
+                </button>
+                {m.trailer && (
+                  <button
+                    type="button"
+                    onClick={() => setTrailer(true)}
+                    className="flex items-center gap-2 rounded-lg bg-white/20 px-5 py-2 font-bold text-white backdrop-blur transition hover:bg-white/30"
+                  >
+                    <Film className="h-5 w-5" />
+                    Trailer
+                  </button>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={trailer ? () => setTrailer(false) : onClose}
+          aria-label={trailer ? "Fechar trailer" : "Voltar ao catálogo"}
+          className="absolute right-4 top-4 z-10 rounded-full bg-black/70 p-2 text-white hover:bg-black"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      <div className="grid gap-8 px-8 pb-10 pt-4 md:grid-cols-[1fr_260px]">
+        <div className="space-y-3">
+          <MetaLine m={m} />
+          {m.description ? (
+            <p className="text-[15px] leading-relaxed text-white/90">{m.description}</p>
+          ) : (
+            <p className="text-sm text-muted">Sem sinopse.</p>
+          )}
+        </div>
+        <div className="space-y-2 text-sm">
+          {m.cast && <Info2 label="Elenco" value={m.cast.join(", ")} />}
+          {m.director && <Info2 label="Direção" value={m.director.join(", ")} />}
+          {m.genres && <Info2 label="Gêneros" value={m.genres.join(", ")} />}
+        </div>
+      </div>
+
+      {m.type === "series" && (
+        <div className="px-8 pb-10">
+          <div className="mb-3 flex items-center gap-3">
+            <h3 className="text-xl font-bold text-white">Episódios</h3>
+            {seasons.length > 1 && (
+              <select
+                value={curSeason}
+                onChange={(e) => setSeason(Number(e.target.value))}
+                className="ml-auto rounded-md border border-white/20 bg-card-2 px-3 py-1.5 text-sm font-semibold text-white outline-none"
+              >
+                {seasons.map((s) => (
+                  <option key={s} value={s}>
+                    {s === 0 ? "Especiais" : `Temporada ${s}`}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          {episodes === null ? (
+            <p className="flex items-center gap-2 text-sm text-muted">
+              <Loader2 className="h-4 w-4 animate-spin" /> Carregando episódios...
+            </p>
+          ) : (
+            <div className="divide-y divide-white/10 rounded-lg border border-white/10">
+              {shown.map((e) => {
+                const here = resumeEp?.id === e.id;
+                return (
+                  <button
+                    key={e.id}
+                    type="button"
+                    onClick={() => onPlay(m, e, here && canResume(recent) ? recent!.time : undefined)}
+                    className={`group/ep flex w-full items-start gap-4 p-4 text-left transition hover:bg-card-2 ${here ? "bg-card-2/60" : ""}`}
+                  >
+                    <span className="w-6 shrink-0 pt-6 text-center text-xl font-bold text-white/50">{e.episode}</span>
+                    <span className="relative aspect-video w-40 shrink-0 overflow-hidden rounded bg-card-3">
+                      {e.thumbnail && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={e.thumbnail} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                      )}
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition group-hover/ep:opacity-100">
+                        <Play className="h-7 w-7 fill-white text-white" />
+                      </span>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline gap-2">
+                        <span className="truncate font-bold text-white">{e.title}</span>
+                        {e.released && (
+                          <span className="ml-auto shrink-0 text-xs text-white/50">
+                            {new Date(e.released).toLocaleDateString("pt-BR")}
+                          </span>
+                        )}
+                      </span>
+                      {here && (
+                        <span className="text-xs font-semibold text-secondary">
+                          {recent?.ended ? "assistido" : `parou aqui em ${fmtTime(recent!.time)}`}
+                        </span>
+                      )}
+                      {e.overview && <span className="mt-1 line-clamp-3 block text-sm text-white/70">{e.overview}</span>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Info2({ label, value }: { label: string; value: string }) {
+  return (
+    <p className="text-white/85">
+      <span className="text-white/50">{label}: </span>
+      {value}
+    </p>
+  );
+}
