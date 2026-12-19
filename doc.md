@@ -268,6 +268,24 @@ do app** -- o resto é secundário.
   - Pôster que não carrega vira o nome do título.
   - Fluidez: imagens `loading="lazy"`, até 30 itens por fileira, um único
     hover por vez, nada disso roda fora do modal (o painel já é code-split).
+  - **Fluidez, 2ª rodada (19/12, ele achou "não tão fluido"):** medido no
+    navegador da nuvem com um medidor temporário (só na branch): o que pesava
+    eram as imagens. O FenixFlix manda pôster do TMDB em `w500` (500x750) pra
+    um cartão de 150x225: ~33 M pixels decodificados (~130 MB) pra 5 M na tela.
+    Agora `imgSrc()` (`lib/cinemaCatalog.ts`) monta `srcSet` com os tamanhos do
+    CDN do TMDB (pôster 185/342/500, fundo 300/780/1280) + `sizes` e o
+    navegador escolhe o menor nítido pro zoom/DPI (a 100% pega `w185`):
+    12,5 M pixels (~50 MB), -62%. Outros CDNs (metahub) ficam iguais. Também:
+    trailer do destaque pausa quando o destaque sai da tela (IntersectionObserver,
+    35%) ou a tela do título abre, e continua de onde parou (antes tocava
+    escondido o tempo todo); sem `backdrop-blur` (busca e botões sobre o vídeo
+    do trailer: blur sobre vídeo redesenha a cada quadro; cor um pouco mais
+    opaca no lugar); fileiras com `content-visibility: auto` (fora da tela não
+    desenham, 95 imagens carregadas em vez de 136); `Hero`, `TopBar` e
+    `PosterCard` com `memo` (hover não re-renderiza o destaque); `transition`
+    só de sombra nos cartões. Visual igual. No navegador da nuvem o
+    JavaScript já ficava em ~60 fps antes e depois; o ganho é de decodificação,
+    memória e placa de vídeo, que a nuvem não mede.
 - **Continuar assistindo / voltar à tela (18/12, pedido do dono)** (`lib/cinemaRecent.ts`):
   o `CinemaProvider` grava no localStorage (`macacall-cinema-recent-v1`, até 12)
   cada filme/série que passa no Cinema integrado (não YouTube), com temporada,
@@ -285,6 +303,15 @@ do app** -- o resto é secundário.
   `CinemaPlayerHandle.getTime` devolve `undefined` até o primeiro sync: antes,
   o heartbeat do host mandava 0 enquanto o vídeo carregava e puxava todo mundo
   pro início (trocar stream no meio, "Tentar de novo" do host).
+  O YouTube do Cinema faz o mesmo desde 19/12 (antes devolvia 0 até carregar).
+- **Filme voltava quando alguém entrava, abria o "geral" ou trocava de call
+  (19/12):** o heartbeat do host só atualizava a ref (`stateRef`), não o
+  estado do React. Quando o player do host remontava (grade mudou com alguém
+  entrando, sair/voltar pro palco), ele sincronizava com o `state` do último
+  play/pulo (latência limitada a 3 s), voltava o vídeo pra lá, e o heartbeat
+  seguinte mandava esse tempo velho pra todo mundo. Agora o heartbeat do host
+  faz `publishState` (estado do host sempre atual; re-render a cada 4 s, como
+  já acontecia com quem assiste). Não reintroduzir o "só ref".
 - **Dois Cinemas na mesma call (15/12, pedido do dono):** `CINEMA_SLOTS = 2`
   em `useCinemaSync`. O `CinemaProvider` roda um `useCinemaSync(slot)` por
   Cinema, cada um no seu tópico (`mc-cinema` e `mc-cinema-2`, `cinemaTopic`):
