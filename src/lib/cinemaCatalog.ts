@@ -344,18 +344,30 @@ export const metahub = {
  * índice de `localize`. Devolve se achou.
  */
 const ptLookups = new Map<string, Promise<boolean>>();
-export function findPortuguese(type: StremioType, imdbId: string, name: string): Promise<boolean> {
+export function findPortuguese(type: StremioType, imdbId: string, name: string, year?: string): Promise<boolean> {
   if (localized.has(imdbId)) return Promise.resolve(true);
   const k = `${type}:${imdbId}`;
   let p = ptLookups.get(k);
   if (!p) {
-    p = lookupPortuguese(type, imdbId, name);
+    p = lookupPortuguese(type, imdbId, name, year);
     ptLookups.set(k, p);
   }
   return p;
 }
 
-async function lookupPortuguese(type: StremioType, imdbId: string, name: string): Promise<boolean> {
+const norm = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+/** Busca mais solta: sem artigo inicial (a busca do FenixFlix não acha "The Matrix", acha "matrix"). */
+const searchTerm = (name: string) => norm(name).replace(/^(the|a|an|o|os|as)\s+/, "");
+
+async function lookupPortuguese(type: StremioType, imdbId: string, name: string, year?: string): Promise<boolean> {
+  const term = searchTerm(name);
+  const y = year?.match(/\d{4}/)?.[0];
   const others = loadAddons().filter((a) => a.url !== CINEMETA.url);
   const found = await Promise.all(
     others.map(async (addon) => {
@@ -366,10 +378,20 @@ async function lookupPortuguese(type: StremioType, imdbId: string, name: string)
         );
         if (!cat) return null;
         const data = await fetchJson<{ metas?: RawMeta[] }>(
-          `${baseUrl(addon)}/catalog/${type}/${encodeURIComponent(cat.id)}/search=${encodeURIComponent(name)}.json`,
+          `${baseUrl(addon)}/catalog/${type}/${encodeURIComponent(cat.id)}/search=${encodeURIComponent(term)}.json`,
           AbortSignal.timeout(ROW_DEADLINE_MS),
         );
-        const hit = (data.metas ?? []).find((x) => (x.imdb_id ?? x.id) === imdbId && x.name);
+        const metas = data.metas ?? [];
+        // Mesmo id do IMDb; se o addon usa outro id (tmdb:...), mesmo ano e nome parecido.
+        const hit =
+          metas.find((x) => (x.imdb_id ?? x.id) === imdbId && x.name) ??
+          (y
+            ? metas.find((x) => {
+                if (!x.name || !x.description || String(x.releaseInfo ?? x.year ?? "").slice(0, 4) !== y) return false;
+                const n = norm(x.name);
+                return n.includes(term) || term.includes(n);
+              })
+            : undefined);
         return hit ? { name: hit.name, description: hit.description } : null;
       } catch {
         return null;

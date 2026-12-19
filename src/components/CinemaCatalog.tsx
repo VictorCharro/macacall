@@ -815,7 +815,7 @@ function Detail({
           const meta = d.meta;
           setFull({ ...meta, ...stripEmpty(item) });
           // Sem sinopse em português ainda: procura pelo nome nos outros addons.
-          findPortuguese(item.type, item.imdbId, meta.name)
+          findPortuguese(item.type, item.imdbId, meta.name, meta.year)
             .then((ok) => {
               if (alive && ok) setFull((f) => (f ? { ...f } : f));
             })
