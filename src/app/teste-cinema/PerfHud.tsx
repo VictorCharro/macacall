@@ -1,7 +1,7 @@
 "use client";
 
 // TESTE TEMPORÁRIO (só na branch, nunca na master): mede a fluidez do catálogo.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Frames = { n: number; fps: number; p95: number; slow: number; worst: number; longMs: number; longN: number };
 
@@ -147,6 +147,19 @@ export function PerfHud() {
     log("FIM");
     setBusy(false);
   }
+
+  const auto = useRef(false);
+  useEffect(() => {
+    if (auto.current || !location.search.includes("auto")) return;
+    auto.current = true;
+    const t = setInterval(() => {
+      if (document.querySelectorAll(".no-scrollbar.overflow-x-auto").length >= 8) {
+        clearInterval(t);
+        setTimeout(run, 4000);
+      }
+    }, 500);
+    return () => clearInterval(t);
+  });
 
   return (
     <div className="fixed bottom-2 left-2 z-[200] max-w-[560px] rounded bg-black/90 p-2 text-[11px] text-white">
