@@ -2,16 +2,21 @@ import { AccessToken } from "livekit-server-sdk";
 import { NextResponse } from "next/server";
 import { cleanDisplayName, isKnownRoom } from "@/lib/rooms";
 import { isRateLimited } from "@/lib/rateLimit";
+import { checkServerPassword, clientIp } from "@/lib/serverAuth";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Token do LiveKit sem conta: qualquer um que abrir o site entra (o app é só
- * pra um grupo de amigos) -- no lobby ou num dos canais de voz fixos. O `identity` é o id aleatório do navegador
- * (lib/identity.ts), o `name` é o que a pessoa digitou.
+ * Token do LiveKit sem conta, mas com a senha do servidor (lib/serverAuth.ts):
+ * só quem sabe a senha entra -- no lobby ou num dos canais de voz fixos. O
+ * `identity` é o id aleatório do navegador (lib/identity.ts), o `name` é o que
+ * a pessoa digitou.
  */
 export async function POST(request: Request) {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const denied = checkServerPassword(request);
+  if (denied) return denied;
+
+  const ip = clientIp(request);
   if (isRateLimited(`token:${ip}`, 30, 60 * 1000)) {
     return NextResponse.json({ error: "Muitas tentativas, espera um pouco" }, { status: 429 });
   }

@@ -41,3 +41,21 @@ export function isRateLimited(key: string, limit: number, windowMs: number): boo
 
   return recent.length > limit;
 }
+
+/** Quantos hits `key` teve nos últimos `windowMs`, sem registrar um novo. */
+export function recentHits(key: string, windowMs: number): number {
+  const now = Date.now();
+  const recent = (buckets.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (recent.length === 0) buckets.delete(key);
+  else buckets.set(key, recent);
+  return recent.length;
+}
+
+/** Registra um hit em `key` (ex.: só as tentativas que deram errado). */
+export function addHit(key: string, windowMs: number) {
+  const now = Date.now();
+  sweep(now, windowMs);
+  const recent = (buckets.get(key) ?? []).filter((t) => now - t < windowMs);
+  recent.push(now);
+  buckets.set(key, recent);
+}

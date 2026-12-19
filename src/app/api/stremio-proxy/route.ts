@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { isRateLimited } from "@/lib/rateLimit";
+import { checkServerPassword, clientIp } from "@/lib/serverAuth";
 
 /**
  * Proxy mínimo pros addons do Stremio que não mandam CORS: repassa só GET de
@@ -71,7 +72,10 @@ async function readCapped(res: Response) {
 }
 
 export async function GET(request: Request) {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const denied = checkServerPassword(request);
+  if (denied) return denied;
+
+  const ip = clientIp(request);
   if (isRateLimited(`stremio-proxy:${ip}`, 120, 60 * 1000)) {
     return Response.json({ error: "Muitas requisições" }, { status: 429 });
   }

@@ -56,9 +56,25 @@ do app** -- o resto é secundário.
 - **Canais** (`lib/rooms.ts`): fixos no código (`TEXT_CHANNELS`,
   `VOICE_CHANNELS`). Hoje: texto `#geral`; voz "Call", "Partido PB" e
   "Castigo do Pedrão" (nomes escolhidos pelo dono). Canal de voz = sala do LiveKit com o mesmo slug.
-- **Token** (`app/api/livekit/token/route.ts`): sem auth, aceita só o lobby
-  ou um canal de voz conhecido, valida nome e UUID, rate limit por IP em
-  memória. Qualquer um com o link entra -- aceito pelo dono (app de amigos).
+- **Token** (`app/api/livekit/token/route.ts`): exige a senha do servidor
+  (abaixo), aceita só o lobby ou um canal de voz conhecido, valida nome e
+  UUID, rate limit por IP em memória.
+- **Senha do servidor (19/12, pedido do dono)** (`lib/serverAuth.ts` no
+  servidor, `lib/serverPassword.ts` no navegador): antes do nome aparece a
+  tela "Senha do servidor" (`PasswordGate` em `MacaCallApp.tsx`), que confere
+  em `POST /api/auth` e guarda no localStorage (`macacall-server-password`;
+  desktop igual, ele carrega o site). A senha vai no cabeçalho
+  `x-macacall-password` (`encodeURIComponent`, por causa de acento) no token
+  e no `/api/stremio-proxy`. O valor fica **só** na variável `SERVER_PASSWORD`
+  da Vercel (Production) -- o repo é público, nunca pôr no código. Sem a
+  variável o servidor recusa tudo (503 `no-password`, fechado e não aberto).
+  Comparação em tempo constante (SHA-256 + `timingSafeEqual`); 10 senhas
+  erradas por IP em 15 min = 429 (em memória, por instância). Se a senha
+  mudar, o próximo token dá 401 `password`, a salva é apagada e o evento
+  `macacall:password-required` volta o app pra tela de senha. Quem já está
+  na call segue até reconectar (token vale 12 h). `/api/health` continua
+  aberto (não dá acesso a nada). Mudar a senha = editar a variável e fazer
+  Redeploy.
 - **Lobby** (`components/LobbyProvider.tsx`): todo mundo com o site aberto
   fica numa sala invisível `macacall-lobby` (sem mídia, `autoSubscribe:
   false`). Dela vêm:

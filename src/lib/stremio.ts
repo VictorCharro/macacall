@@ -5,6 +5,7 @@
  * no proxy `/api/stremio-proxy` (só repassa JSON/texto, não guarda nada).
  */
 import { useSyncExternalStore } from "react";
+import { handlePasswordRejection, passwordHeaders } from "@/lib/serverPassword";
 
 export type StremioType = "movie" | "series";
 
@@ -243,8 +244,14 @@ async function request(url: string, signal?: AbortSignal): Promise<Response> {
   }
   const res = await fetch(`/api/stremio-proxy?url=${encodeURIComponent(url)}`, {
     signal: withTimeout(signal, PROXY_TIMEOUT_MS),
+    headers: passwordHeaders(),
   });
-  if (!res.ok) throw new HttpError(res.status);
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 503) {
+      handlePasswordRejection(res, await res.clone().json().catch(() => null));
+    }
+    throw new HttpError(res.status);
+  }
   return res;
 }
 

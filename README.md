@@ -2,7 +2,8 @@
 
 Um "Discord 2" pra galera: um servidor só, com canais de voz e texto fixos,
 compartilhamento de tela em alta qualidade e app pra Windows. Sem conta e
-sem banco de dados: abre, digita o nome e entra.
+sem banco de dados: abre, digita a senha do servidor (uma vez por aparelho)
+e o nome, e entra.
 
 - **Site:** https://macacall.vercel.app
 - **App pra Windows:** instalador na última release em
@@ -83,7 +84,8 @@ cd macacall/server/livekit
 Na Oracle Cloud, a Security List da VCN precisa liberar (Ingress, origem
 `0.0.0.0/0`): TCP 80, 443, 7881 e UDP 7882, 3478. O script mostra no fim os
 valores de `LIVEKIT_URL`, `LIVEKIT_API_KEY` e `LIVEKIT_API_SECRET` pra pôr
-na Vercel. Atualizar o servidor: `docker compose pull && docker compose up -d`.
+na Vercel, junto com `SERVER_PASSWORD` (a senha do servidor; sem ela ninguém
+entra). Atualizar o servidor: `docker compose pull && docker compose up -d`.
 
 Detalhes de arquitetura, decisões e bugs já resolvidos estão em
 [`doc.md`](doc.md).
@@ -98,6 +100,7 @@ npm install
 LIVEKIT_URL=wss://<seu-projeto>.livekit.cloud
 LIVEKIT_API_KEY=...
 LIVEKIT_API_SECRET=...
+SERVER_PASSWORD=...   # senha que a tela de entrada pede
 
 npm run dev        # http://localhost:3000
 # (o npm install já copia o RNNoise pra public/noise/; o DeepFilterNet vem

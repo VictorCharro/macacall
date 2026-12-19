@@ -64,6 +64,13 @@ import {
 } from "@/lib/mentions";
 import { loadDisplayName, saveDisplayName } from "@/lib/identity";
 import {
+  PASSWORD_EVENT,
+  loadServerPassword,
+  passwordHeaders,
+  saveServerPassword,
+  type PasswordProblem,
+} from "@/lib/serverPassword";
+import {
   NAME_MAX,
   TEXT_CHANNELS,
   VOICE_CHANNELS,
@@ -85,7 +92,31 @@ export function MacaCallApp() {
   // Só roda no navegador (AppEntry carrega com ssr:false), então dá pra ler
   // o localStorage direto no estado inicial.
   const [name, setName] = useState(() => loadDisplayName());
+  // Senha do servidor: com uma salva, entra direto (o servidor confere em cada
+  // token); se ele recusar, o PASSWORD_EVENT volta pra tela de senha.
+  const [hasPassword, setHasPassword] = useState(() => Boolean(loadServerPassword()));
+  const [passwordProblem, setPasswordProblem] = useState<PasswordProblem | null>(null);
 
+  useEffect(() => {
+    const onRequired = (e: Event) => {
+      setPasswordProblem((e as CustomEvent<PasswordProblem>).detail ?? "password");
+      setHasPassword(false);
+    };
+    window.addEventListener(PASSWORD_EVENT, onRequired);
+    return () => window.removeEventListener(PASSWORD_EVENT, onRequired);
+  }, []);
+
+  if (!hasPassword) {
+    return (
+      <PasswordGate
+        problem={passwordProblem}
+        onDone={() => {
+          setPasswordProblem(null);
+          setHasPassword(true);
+        }}
+      />
+    );
+  }
   if (!name) return <NameGate onDone={setName} />;
 
   return (
@@ -94,6 +125,91 @@ export function MacaCallApp() {
         <AppShell />
       </CallProvider>
     </LobbyProvider>
+  );
+}
+
+/** Tela da senha do servidor (antes do nome). Salva no aparelho ao acertar. */
+function PasswordGate({
+  problem,
+  onDone,
+}: {
+  problem: PasswordProblem | null;
+  onDone: () => void;
+}) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(() =>
+    problem === "no-password"
+      ? "O servidor ainda não tem senha configurada. Avisa o dono."
+      : problem === "password"
+        ? "A senha do servidor mudou. Digita a nova."
+        : null,
+  );
+  const clean = value.trim();
+
+  return (
+    <main className="flex flex-1 flex-col items-center justify-center gap-6 px-6 py-10 text-center">
+      <Image src="/brand.png" alt="" width={96} height={96} className="rounded-3xl" priority />
+      <h1 className="text-4xl font-bold text-accent sm:text-5xl">MacaCall</h1>
+      <p className="max-w-md text-lg text-muted">
+        Servidor fechado do bando. Digita a senha pra entrar (é só uma vez
+        neste aparelho).
+      </p>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!clean || busy) return;
+          setBusy(true);
+          setError(null);
+          try {
+            const res = await fetch("/api/auth", {
+              method: "POST",
+              headers: passwordHeaders(clean),
+            });
+            const data = (await res.json().catch(() => ({}))) as { error?: string };
+            if (res.ok) {
+              saveServerPassword(clean);
+              onDone();
+              return;
+            }
+            setError(data.error ?? "Não deu pra conferir a senha");
+          } catch {
+            setError("Sem conexão com o servidor. Tenta de novo.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+        className="flex w-full max-w-sm flex-col gap-3 rounded-2xl border border-border bg-card p-6 text-left shadow-sm"
+      >
+        <label className="flex flex-col gap-1 text-sm font-medium text-accent">
+          Senha do servidor
+          <input
+            type="password"
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setError(null);
+            }}
+            autoFocus
+            autoComplete="current-password"
+            maxLength={200}
+            className="rounded-lg border border-border bg-background px-3 py-2 text-foreground outline-none focus:border-primary"
+          />
+        </label>
+        {error && (
+          <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+            {error}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={!clean || busy}
+          className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:brightness-95 disabled:opacity-50"
+        >
+          {busy ? "Conferindo..." : "Entrar"}
+        </button>
+      </form>
+    </main>
   );
 }
 

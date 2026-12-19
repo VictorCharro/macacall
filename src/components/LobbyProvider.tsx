@@ -26,6 +26,7 @@ import {
   type ChatFile,
 } from "@/lib/attachments";
 import { getIdentity, loadDisplayName } from "@/lib/identity";
+import { handlePasswordRejection, passwordHeaders } from "@/lib/serverPassword";
 import { cleanGame } from "@/lib/activity";
 import { findMentions, mentionsMe, notifyMention, type Mention } from "@/lib/mentions";
 
@@ -570,14 +571,15 @@ export function LobbyProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch("/api/livekit/token", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...passwordHeaders() },
           body: JSON.stringify({
             roomId: LOBBY_ROOM,
             name: loadDisplayName(),
             identity: localIdentity,
           }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        handlePasswordRejection(res, data);
         if (!res.ok) throw new Error(data.error ?? "Não deu pra conectar");
         if (cancelled) return;
         // Timeouts do próprio SDK (em vez de Promise.race): assim uma tentativa

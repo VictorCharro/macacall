@@ -25,6 +25,7 @@ import {
   type DevicePreferences,
 } from "@/lib/devicePreferences";
 import { getIdentity, loadDisplayName } from "@/lib/identity";
+import { handlePasswordRejection, passwordHeaders } from "@/lib/serverPassword";
 
 export type { DeviceKind, DevicePreferences };
 
@@ -212,14 +213,15 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch("/api/livekit/token", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...passwordHeaders() },
           body: JSON.stringify({
             roomId,
             name: loadDisplayName(),
             identity: getIdentity(),
           }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        handlePasswordRejection(res, data);
         if (!res.ok) throw new Error(data.error ?? "Falha ao entrar na call");
         if (joinRequestRef.current !== requestId) return; // superseded
 
@@ -278,14 +280,15 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch("/api/livekit/token", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...passwordHeaders() },
           body: JSON.stringify({
             roomId: call.roomId,
             name: loadDisplayName(),
             identity: getIdentity(),
           }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        handlePasswordRejection(res, data);
         if (!res.ok) throw new Error(data.error ?? "Falha ao reconectar");
         if (activeCallRef.current?.roomId !== call.roomId) return; // saiu/trocou no meio
         reconnectingRef.current = false;
