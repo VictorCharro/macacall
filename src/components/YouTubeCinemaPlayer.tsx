@@ -41,6 +41,7 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
   const hostRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YTPlayer | null>(null);
   const lastSeekRef = useRef(0);
+  const syncedRef = useRef(false);
   const syncRef = useRef<() => void>(() => {});
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -73,7 +74,9 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
   const videoId = youtubeIdFromStream(s?.streamUrl);
 
   useEffect(() => {
-    setPlayer({ getTime: () => playerRef.current?.getCurrentTime() ?? 0 });
+    // Até o primeiro sync o player está no 0 (carregando): sem valor, o host
+    // manda o tempo da sala em vez de puxar todo mundo pro início.
+    setPlayer({ getTime: () => (syncedRef.current ? playerRef.current?.getCurrentTime() : undefined) });
     return () => setPlayer(null);
   }, [setPlayer]);
 
@@ -190,6 +193,7 @@ export function YouTubeCinemaPlayer({ onOpenPicker }: { onOpenPicker: () => void
   const sync = useCallback(() => {
     const p = playerRef.current;
     if (!p || !s || !ready) return;
+    syncedRef.current = true;
     const latency = s.isPlaying ? Math.min(Math.max((Date.now() - s.updatedAt) / 1000, 0), MAX_LATENCY_S) : 0;
     const target = s.currentTime + latency;
     const st = p.getPlayerState();
