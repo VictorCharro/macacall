@@ -251,12 +251,21 @@ do app** -- o resto é secundário.
     mesma chave) num índice em memória (`localize`); gêneros traduzidos no
     `GENRE_PT`. Com nome em português mostra o texto em vez do logo (logo do
     Cinemeta é em inglês). Sinopse de episódio fica em inglês (só o Cinemeta tem).
-    Fundo que falta vem do metahub pelo id do IMDb.
+    Fundo que falta vem do metahub pelo id do IMDb. Título que não está nas
+    fileiras: a tela do título procura pelo nome na busca dos outros addons
+    (`findPortuguese`: busca sem artigo, porque o FenixFlix não acha "The
+    Matrix" mas acha "matrix"; casa pelo id do IMDb ou, se o addon usa
+    `tmdb:...`, pelo mesmo ano + nome parecido) e troca nome/sinopse.
   - **Trailer do destaque:** depois de 3 s, sem som, pelo IFrame API do
     YouTube (`TrailerBg`); só aparece quando o player diz PLAYING, e se der
     erro (bloqueado no país, sem embed) fica o fundo parado. Para ao abrir a
-    tela do título. Botão de som. Na tela do título o trailer é um embed normal
-    com controles, só ao clicar.
+    tela do título. Botão de som. Na tela do título o trailer (com som e
+    controles, só ao clicar) também é pelo IFrame API (`TrailerPlayer`). Os dois
+    guardam todos os trailers que o Cinemeta conhece (`trailers`) e, se um der
+    erro, tentam o próximo (o primeiro costuma estar indisponível); se nenhum
+    tocar, a tela do título mostra "Procurar no YouTube". Não usar o embed
+    `youtube-nocookie` direto: no teste os trailers davam "Video unavailable".
+  - Pôster que não carrega vira o nome do título.
   - Fluidez: imagens `loading="lazy"`, até 30 itens por fileira, um único
     hover por vez, nada disso roda fora do modal (o painel já é code-split).
 - **Continuar assistindo / voltar à tela (18/12, pedido do dono)** (`lib/cinemaRecent.ts`):

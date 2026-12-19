@@ -66,4 +66,3 @@ function useRememberWatch(s: CinemaState | null) {
     );
   }, [s]);
 }
-export const CinemaCtxForTest = Ctx; // TESTE TEMPORÁRIO (só na branch)

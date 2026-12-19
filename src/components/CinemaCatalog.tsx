@@ -905,7 +905,9 @@ function Detail({
           type="button"
           onClick={trailer ? () => setTrailer(false) : onClose}
           aria-label={trailer ? "Fechar trailer" : "Voltar ao catálogo"}
-          className="absolute right-4 top-4 z-10 rounded-full bg-black/70 p-2 text-white hover:bg-black"
+          className={`absolute top-4 z-10 rounded-full bg-black/70 p-2 text-white hover:bg-black ${
+            trailer ? "left-4" : "right-4"
+          }`}
         >
           <X className="h-5 w-5" />
         </button>
