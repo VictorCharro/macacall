@@ -421,14 +421,15 @@ export function useCinemaSync(slot = 0): CinemaSync {
     const id = setInterval(() => {
       const cur = stateRef.current;
       if (!cur?.active || !cur.isPlaying) return;
-      // Só atualiza a ref (sem re-render): o host não precisa se corrigir.
-      const next = snapshot(cur);
-      stateRef.current = next;
-      sendState(next);
+      // O estado do host também anda (não só a ref): se o player dele remontar
+      // (alguém entrou e a grade mudou, abriu o "geral", voltou pra call), ele
+      // sincroniza com o tempo de agora, não com o do último play/pulo — senão
+      // o vídeo dele voltava e o heartbeat seguinte puxava todo mundo junto.
+      publishState(snapshot(cur));
     }, HEARTBEAT_MS);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hosting, sendState]);
+  }, [hosting, publishState]);
 
   const myId = room.localParticipant.identity;
   const isHost = Boolean(state?.active && state.hostIdentity === myId);
