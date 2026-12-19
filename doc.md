@@ -436,6 +436,12 @@ do app** -- o resto é secundário.
     ou embaixo do canal de voz) → `MemberVolumeMenu`. Mesmo armazenamento do
     tile (`saveVolume(identity, ...)` + `useSavedVolume`), aplica na hora se
     a pessoa estiver na sua call (`setVolumeRoom`).
+  - **Recolher a lateral dos canais** (PC, `md` pra cima): botão `PanelLeft`
+    no topo esquerdo da barra do canal, par do botão de membros da direita.
+    Esconde a coluna de canais (`md:hidden` no wrapper; a gaveta do celular
+    segue igual). Salvo por pessoa em `macacall-sidebar-open`
+    (`useSidebarOpen` em `MacaCallApp.tsx`). Os controles da call ficam no
+    palco, então mic/sair continuam acessíveis com ela recolhida.
   - **Assistir sob demanda** (`src/lib/watching.ts` + `ScreenWatchManager`
     em `CallLiveKitSession`): tela de outra pessoa aparece como prévia com
     "Assistir transmissão"; só então assina vídeo + som da tela. Botão de

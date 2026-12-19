@@ -26,6 +26,7 @@ import {
   FileText,
   Gamepad2,
   Clapperboard,
+  PanelLeft,
 } from "lucide-react";
 import { CallProvider, useCall } from "@/components/CallProvider";
 import {
@@ -160,6 +161,7 @@ function AppShell() {
   const { connected, activeCall } = useCall();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
 
   // Link direto: /?canal=call abre aquele canal.
   useEffect(() => {
@@ -191,7 +193,7 @@ function AppShell() {
       <div
         className={`fixed inset-y-0 left-0 z-40 w-64 shrink-0 transition-transform md:static md:translate-x-0 ${
           drawerOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+        } ${sidebarOpen ? "" : "md:hidden"}`}
       >
         <ChannelSidebar onPick={() => setDrawerOpen(false)} />
       </div>
@@ -211,6 +213,17 @@ function AppShell() {
             className="rounded p-1 text-muted hover:text-accent md:hidden"
           >
             <Menu className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            title={sidebarOpen ? "Esconder canais" : "Mostrar canais"}
+            aria-label="Canais"
+            className={`hidden rounded p-1.5 transition md:block ${
+              sidebarOpen ? "text-accent" : "text-muted hover:text-accent"
+            }`}
+          >
+            <PanelLeft className="h-5 w-5" />
           </button>
           {voiceDef ? (
             <Volume2 className="h-5 w-5 shrink-0 text-muted" />
@@ -254,6 +267,30 @@ function AppShell() {
       )}
     </div>
   );
+}
+
+const SIDEBAR_KEY = "macacall-sidebar-open";
+
+/** Lateral esquerda (canais) aberta ou recolhida no PC; salvo por pessoa. */
+function useSidebarOpen(): [boolean, (value: boolean) => void] {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  return [
+    open,
+    (next: boolean) => {
+      setOpen(next);
+      try {
+        localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0");
+      } catch {
+        // sem localStorage: vale só nesta sessão
+      }
+    },
+  ];
 }
 
 /** Conta pros outros (atributos no lobby) em que canal de voz você está. */
