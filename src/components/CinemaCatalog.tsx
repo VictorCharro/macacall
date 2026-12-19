@@ -41,6 +41,8 @@ export type CinemaCatalogProps = {
   onForgetRecent?: (imdbId: string) => void;
   /** Botões do canto direito do topo (abas, fechar). */
   actions?: ReactNode;
+  /** Abre já na tela desse título (voltar dos streams). */
+  initialDetail?: StremioItem;
 };
 
 const HOVER_DELAY_MS = 450;
@@ -100,12 +102,12 @@ function MetaLine({ m, className = "" }: { m: CatalogMeta; className?: string })
 
 /* ----------------------------------- raiz ---------------------------------- */
 
-export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions }: CinemaCatalogProps) {
+export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions, initialDetail }: CinemaCatalogProps) {
   const [rows, setRows] = useState<CatalogRow[] | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<CatalogMeta[] | null>(null);
   const [searching, setSearching] = useState(false);
-  const [detail, setDetail] = useState<CatalogMeta | null>(null);
+  const [detail, setDetail] = useState<CatalogMeta | null>(initialDetail ?? null);
   const [hover, setHover] = useState<{ item: CatalogMeta; rect: DOMRect; bounds: DOMRect } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const hoverTimer = useRef<number | undefined>(undefined);

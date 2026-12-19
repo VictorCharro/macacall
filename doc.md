@@ -230,6 +230,35 @@ do app** -- o resto é secundário.
     conseguiu tocar / falha de sync) têm X; fechado fica fechado até mudar
     quem falhou.
 
+- **Catálogo estilo streaming (19/12, pedido do dono, aprovado em prévia)**
+  (`components/CinemaCatalog.tsx`, `lib/cinemaCatalog.ts`): a aba Assistir do
+  `CinemaPanel` virou um modal grande (até 1280 px, 92vh) com destaque no topo
+  (fundo, título, nota, ano, duração, gêneros, sinopse, Assistir / Mais
+  informações, 5 bolinhas pra trocar), fileiras rolando pro lado (Continuar
+  assistindo, catálogos dos outros addons primeiro, depois Filmes/Séries em
+  alta do Cinemeta e gêneros Ação, Comédia, Terror, Animação, Ficção
+  científica via `catalog/movie/top/genre=X`), prévia ao parar o mouse 450 ms
+  num pôster (portal, presa dentro do catálogo, some ao rolar) e tela do título
+  (fundo, Assistir/Continuar, Trailer com som, sinopse, elenco, direção,
+  gêneros; série com temporadas e episódios com imagem, data e sinopse, "parou
+  aqui"). Busca no topo troca as fileiras por uma grade (mesmo `searchCatalog`).
+  Escolher filme/episódio vai pros streams como antes; "Voltar" dos streams
+  reabre o catálogo na tela do título (`step.detail` -> `initialDetail`).
+  - **Dados:** fileiras em paralelo com prazo de 12 s cada (cache por URL);
+    detalhes (`getDetails`) juntam a meta de todos os addons (base Cinemeta,
+    sinopse de outro addon se tiver), com cache por título. O Cinemeta só tem
+    inglês: nome e sinopse em português vêm do catálogo do FenixFlix (ids `tt`,
+    mesma chave) num índice em memória (`localize`); gêneros traduzidos no
+    `GENRE_PT`. Com nome em português mostra o texto em vez do logo (logo do
+    Cinemeta é em inglês). Sinopse de episódio fica em inglês (só o Cinemeta tem).
+    Fundo que falta vem do metahub pelo id do IMDb.
+  - **Trailer do destaque:** depois de 3 s, sem som, pelo IFrame API do
+    YouTube (`TrailerBg`); só aparece quando o player diz PLAYING, e se der
+    erro (bloqueado no país, sem embed) fica o fundo parado. Para ao abrir a
+    tela do título. Botão de som. Na tela do título o trailer é um embed normal
+    com controles, só ao clicar.
+  - Fluidez: imagens `loading="lazy"`, até 30 itens por fileira, um único
+    hover por vez, nada disso roda fora do modal (o painel já é code-split).
 - **Continuar assistindo / voltar à tela (18/12, pedido do dono)** (`lib/cinemaRecent.ts`):
   o `CinemaProvider` grava no localStorage (`macacall-cinema-recent-v1`, até 12)
   cada filme/série que passa no Cinema integrado (não YouTube), com temporada,
