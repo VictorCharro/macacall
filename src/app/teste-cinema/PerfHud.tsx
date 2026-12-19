@@ -18,7 +18,7 @@ function measure(ms: number, step: (k: number) => void): Promise<Frames> {
           longN++;
         }
       });
-      obs.observe({ type: "longtask", buffered: false });
+      obs.observe({ type: "long-animation-frame", buffered: false });
     } catch {}
     const t0 = performance.now();
     let last = t0;
@@ -51,7 +51,7 @@ function measure(ms: number, step: (k: number) => void): Promise<Frames> {
 }
 
 const fmt = (f: Frames) =>
-  `${f.fps}fps p95=${f.p95}ms lentos(>33ms)=${f.slow}/${f.n} pior=${f.worst}ms longtasks=${f.longN}/${f.longMs}ms`;
+  `${f.fps}fps p95=${f.p95}ms lentos(>33ms)=${f.slow}/${f.n} pior=${f.worst}ms quadros_longos(LoAF)=${f.longN}/${f.longMs}ms`;
 
 function images() {
   const imgs = [...document.querySelectorAll("img")];
@@ -64,7 +64,13 @@ function images() {
     shown += Math.max(1, i.clientWidth * dpr) * Math.max(1, i.clientHeight * dpr);
   }
   const poster = ok.find((i) => i.closest("button") && i.clientWidth > 100 && i.clientWidth < 200);
-  return `imgs=${imgs.length} carregadas=${ok.length} pixels_decodificados=${(nat / 1e6).toFixed(1)}M (~${Math.round((nat * 4) / 1e6)}MB) pixels_na_tela=${(shown / 1e6).toFixed(1)}M exemplo_poster=${poster ? `${poster.naturalWidth}x${poster.naturalHeight}->${poster.clientWidth}x${poster.clientHeight}` : "-"}`;
+  const kinds = new Map<string, string>();
+  for (const i of ok) {
+    const k = i.currentSrc.replace(/^https?:\/\//, "").replace(/\/(tt|tmdb)[^/]*/g, "/ID").replace(/\/[A-Za-z0-9_-]{20,}\.(jpg|png|webp)/, "/F.$1").slice(0, 60);
+    if (!kinds.has(k)) kinds.set(k, `${i.naturalWidth}x${i.naturalHeight}->${i.clientWidth}x${i.clientHeight}`);
+  }
+  const census = [...kinds].slice(0, 15).map(([k, v]) => `  ${k} ${v}`).join("\n");
+  return census + `\nimgs=${imgs.length} carregadas=${ok.length} pixels_decodificados=${(nat / 1e6).toFixed(1)}M (~${Math.round((nat * 4) / 1e6)}MB) pixels_na_tela=${(shown / 1e6).toFixed(1)}M exemplo_poster=${poster ? `${poster.naturalWidth}x${poster.naturalHeight}->${poster.clientWidth}x${poster.clientHeight}` : "-"}`;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
