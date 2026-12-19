@@ -73,6 +73,53 @@ type RawMeta = {
 };
 
 const YT_ID = /^[A-Za-z0-9_-]{11}$/;
+
+const GENRE_PT: Record<string, string> = {
+  Action: "Ação",
+  Adventure: "Aventura",
+  Animation: "Animação",
+  Biography: "Biografia",
+  Comedy: "Comédia",
+  Crime: "Crime",
+  Documentary: "Documentário",
+  Drama: "Drama",
+  Family: "Família",
+  Fantasy: "Fantasia",
+  History: "História",
+  Horror: "Terror",
+  Music: "Música",
+  Musical: "Musical",
+  Mystery: "Mistério",
+  Romance: "Romance",
+  "Sci-Fi": "Ficção científica",
+  Sport: "Esporte",
+  Thriller: "Suspense",
+  War: "Guerra",
+  Western: "Faroeste",
+  "Reality-TV": "Reality",
+  "Talk-Show": "Talk show",
+  "Game-Show": "Game show",
+  News: "Notícias",
+  Short: "Curta",
+};
+
+/**
+ * Nome e sinopse em português que outros addons (ex.: FenixFlix) trazem no
+ * catálogo, por id do IMDb: o Cinemeta só tem inglês, então o que ele mostra
+ * passa por `localize`.
+ */
+const localized = new Map<string, { name?: string; description?: string }>();
+
+export function localize<T extends CatalogMeta>(m: T): T & { originalName?: string } {
+  const l = localized.get(m.imdbId);
+  if (!l) return m;
+  return {
+    ...m,
+    name: l.name || m.name,
+    originalName: l.name && l.name !== m.name ? m.name : undefined,
+    description: l.description || m.description,
+  };
+}
 const ROW_DEADLINE_MS = 12_000;
 const ROW_MAX = 30;
 
@@ -94,7 +141,9 @@ function toMeta(m: RawMeta, type: StremioType): CatalogMeta | null {
   const trailer =
     m.trailerStreams?.find((t) => t.ytId && YT_ID.test(t.ytId))?.ytId ??
     m.trailers?.find((t) => t.source && YT_ID.test(t.source))?.source;
-  const genres = m.genres?.length ? m.genres : m.genre?.length ? m.genre : linksOf(m, "Genres");
+  const genres = (m.genres?.length ? m.genres : m.genre?.length ? m.genre : linksOf(m, "Genres")).map(
+    (g) => GENRE_PT[g] ?? g,
+  );
   const cast = m.cast?.length ? m.cast : linksOf(m, "Cast");
   const director = Array.isArray(m.director)
     ? m.director
@@ -134,12 +183,14 @@ const GENRES: [string, string][] = [
 
 const rowCache = new Map<string, CatalogMeta[]>();
 
+function rowTitle(name: string, type: string) {
+  if (/filme|s[ée]rie|anime|novela/i.test(name)) return name;
+  return `${name} (${type === "series" ? "séries" : "filmes"})`;
+}
+
 async function rowSpecs(): Promise<RowSpec[]> {
-  const specs: RowSpec[] = [
-    { key: "top-movie", title: "Filmes em alta", addon: CINEMETA, type: "movie", path: "catalog/movie/top.json" },
-    { key: "top-series", title: "Séries em alta", addon: CINEMETA, type: "series", path: "catalog/series/top.json" },
-  ];
-  // Catálogos dos outros addons (ex.: populares/recentes do FenixFlix), no meio.
+  const specs: RowSpec[] = [];
+  // Catálogos dos outros addons primeiro (ex.: populares/recentes do FenixFlix, em português).
   const others = loadAddons().filter((a) => a.url !== CINEMETA.url);
   const extra = await Promise.all(
     others.map(async (addon) => {
@@ -152,7 +203,7 @@ async function rowSpecs(): Promise<RowSpec[]> {
           .map(
             (c): RowSpec => ({
               key: `${addon.url}|${c.type}|${c.id}`,
-              title: `${c.name || c.id}${c.type === "series" ? " (séries)" : " (filmes)"}`,
+              title: rowTitle(c.name || c.id, c.type),
               addon,
               type: c.type as StremioType,
               path: `catalog/${c.type}/${encodeURIComponent(c.id)}.json`,
@@ -164,6 +215,10 @@ async function rowSpecs(): Promise<RowSpec[]> {
     }),
   );
   specs.push(...extra.flat());
+  specs.push(
+    { key: "top-movie", title: "Filmes em alta", addon: CINEMETA, type: "movie", path: "catalog/movie/top.json" },
+    { key: "top-series", title: "Séries em alta", addon: CINEMETA, type: "series", path: "catalog/series/top.json" },
+  );
   for (const [g, label] of GENRES) {
     specs.push({
       key: `genre-${g}`,
@@ -198,6 +253,11 @@ export async function loadRows(signal: AbortSignal, onUpdate: (rows: CatalogRow[
             .filter((x): x is CatalogMeta => x !== null)
             .slice(0, ROW_MAX);
           rowCache.set(url, items);
+        }
+        if (s.addon.url !== CINEMETA.url) {
+          for (const m of items) {
+            if (!localized.has(m.imdbId)) localized.set(m.imdbId, { name: m.name, description: m.description });
+          }
         }
         got[i] = { key: s.key, title: s.title, items };
       } catch {
@@ -240,8 +300,8 @@ async function loadDetails(type: StremioType, imdbId: string) {
   const cinemeta = items.find((x) => x.addon === CINEMETA.url)?.meta;
   const base = cinemeta ?? items[0].meta;
   const meta = toMeta(base, type);
-  const localized = items.find((x) => x.addon !== CINEMETA.url && x.meta.description?.trim())?.meta.description;
-  if (meta && localized) meta.description = localized;
+  const ptDescription = items.find((x) => x.addon !== CINEMETA.url && x.meta.description?.trim())?.meta.description;
+  if (meta && ptDescription) meta.description = ptDescription;
   if (meta && !meta.background) meta.background = items.find((x) => x.meta.background)?.meta.background;
 
   const withVideos = [...items].sort((a, b) => (b.meta.videos?.length ?? 0) - (a.meta.videos?.length ?? 0))[0];

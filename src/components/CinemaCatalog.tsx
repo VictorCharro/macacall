@@ -18,7 +18,16 @@ import {
 } from "lucide-react";
 import { canResume, fmtTime, type RecentWatch } from "@/lib/cinemaRecent";
 import { searchCatalog, type StremioEpisode, type StremioItem } from "@/lib/stremio";
-import { getDetails, loadRows, metahub, type CatalogEpisode, type CatalogMeta, type CatalogRow } from "@/lib/cinemaCatalog";
+import {
+  getDetails,
+  loadRows,
+  localize,
+  metahub,
+  type CatalogEpisode,
+  type CatalogMeta,
+  type CatalogRow,
+} from "@/lib/cinemaCatalog";
+import { loadYouTubeApi, YT_STATE, type YTPlayer } from "@/lib/youtube";
 
 /**
  * Catálogo do Cinema no estilo das plataformas de streaming (visual do
@@ -53,8 +62,11 @@ function ytEmbed(id: string, opts: { muted: boolean; controls: boolean }) {
   return `https://www.youtube-nocookie.com/embed/${id}?${p}`;
 }
 
-function ytCommand(frame: HTMLIFrameElement | null, func: string) {
-  frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args: [] }), "*");
+
+/** Nome/sinopse em português quando algum addon tem, e fundo do metahub se faltar. */
+function show(m: CatalogMeta) {
+  const l = localize(m);
+  return { ...l, background: l.background ?? metahub.background(m.imdbId) };
 }
 
 const asMeta = (r: RecentWatch): CatalogMeta => ({
@@ -94,8 +106,8 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions }: Cinem
   const [results, setResults] = useState<CatalogMeta[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [detail, setDetail] = useState<CatalogMeta | null>(null);
-  const [hover, setHover] = useState<{ item: CatalogMeta; rect: DOMRect } | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<{ item: CatalogMeta; rect: DOMRect; bounds: DOMRect } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const hoverTimer = useRef<number | undefined>(undefined);
   const hideTimer = useRef<number | undefined>(undefined);
 
@@ -145,7 +157,10 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions }: Cinem
   const onCardEnter = useCallback((item: CatalogMeta, el: HTMLElement) => {
     clearTimeout(hoverTimer.current);
     clearTimeout(hideTimer.current);
-    hoverTimer.current = window.setTimeout(() => setHover({ item, rect: el.getBoundingClientRect() }), HOVER_DELAY_MS);
+    hoverTimer.current = window.setTimeout(() => {
+      const bounds = rootRef.current?.getBoundingClientRect();
+      if (bounds) setHover({ item, rect: el.getBoundingClientRect(), bounds });
+    }, HOVER_DELAY_MS);
   }, []);
 
   const onCardLeave = useCallback(() => {
@@ -180,12 +195,12 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions }: Cinem
     clearTimeout(hideTimer.current);
   }, []);
 
-  const featured = useMemo(() => (rows?.[0]?.items ?? []).filter((m) => m.background).slice(0, 5), [rows]);
+  const first = rows?.[0]?.items;
+  const featured = useMemo(() => (first ?? []).slice(0, 5), [first]);
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-card">
+    <div ref={rootRef} className="relative flex h-full min-h-0 flex-col bg-card">
       <div
-        ref={scrollRef}
         onScroll={hover ? cancelHover : undefined}
         className="scroll-hover min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
       >
@@ -221,6 +236,7 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions }: Cinem
         <HoverCard
           item={hover.item}
           rect={hover.rect}
+          bounds={hover.bounds}
           onKeep={() => clearTimeout(hideTimer.current)}
           onLeave={() => setHover(null)}
           onPlay={() => play(hover.item)}
@@ -296,36 +312,44 @@ function Hero({
   onInfo: (m: CatalogMeta) => void;
 }) {
   const [idx, setIdx] = useState(0);
+  const [full, setFull] = useState<CatalogMeta | null>(null);
   const [trailerOn, setTrailerOn] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [muted, setMuted] = useState(true);
-  const [trailerId, setTrailerId] = useState<string | undefined>(undefined);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const item = items[idx];
+  const base = items[idx];
 
   useEffect(() => {
+    setFull(null);
     setTrailerOn(false);
+    setPlaying(false);
+    setFailed(false);
     setMuted(true);
-    setTrailerId(item?.trailer);
-    if (!item) return;
+    if (!base) return;
     let alive = true;
-    if (!item.trailer) {
-      getDetails(item.type, item.imdbId)
-        .then((d) => {
-          if (alive && d.meta?.trailer) setTrailerId(d.meta.trailer);
-        })
-        .catch(() => {});
-    }
+    getDetails(base.type, base.imdbId)
+      .then((d) => {
+        if (alive && d.meta) setFull({ ...d.meta, ...stripEmpty(base) });
+      })
+      .catch(() => {});
     const t = window.setTimeout(() => setTrailerOn(true), TRAILER_DELAY_MS);
     return () => {
       alive = false;
       clearTimeout(t);
     };
-  }, [item]);
+  }, [base]);
 
-  if (!item) {
+  const onTrailer = useCallback((st: "playing" | "error") => {
+    if (st === "playing") setPlaying(true);
+    else setFailed(true);
+  }, []);
+
+  if (!base) {
     return <div className="h-[58vh] min-h-[340px] animate-pulse bg-card-2" />;
   }
-  const showTrailer = trailerOn && trailerId && !paused;
+  const item = show(full ?? base);
+  const trailer = trailerOn && !paused && !failed ? item.trailer : undefined;
+  const visible = Boolean(trailer && playing);
 
   return (
     <div className="relative h-[58vh] min-h-[340px] overflow-hidden bg-black">
@@ -334,19 +358,10 @@ function Hero({
         src={item.background}
         alt=""
         className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${
-          showTrailer ? "opacity-0" : "opacity-100"
+          visible ? "opacity-0" : "opacity-100"
         }`}
       />
-      {showTrailer && (
-        <iframe
-          ref={frame}
-          key={trailerId}
-          src={ytEmbed(trailerId, { muted: true, controls: false })}
-          title="Trailer"
-          allow="autoplay; encrypted-media"
-          className="pointer-events-none absolute left-1/2 top-1/2 aspect-video w-[135%] -translate-x-1/2 -translate-y-1/2"
-        />
-      )}
+      {trailer && <TrailerBg key={trailer} id={trailer} muted={muted} visible={visible} onState={onTrailer} />}
       <div className="absolute inset-0 bg-gradient-to-r from-card via-card/60 to-transparent" />
       <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-card to-transparent" />
 
@@ -376,13 +391,10 @@ function Hero({
       </div>
 
       <div className="absolute bottom-24 right-6 flex items-center gap-3">
-        {showTrailer && (
+        {visible && (
           <button
             type="button"
-            onClick={() => {
-              ytCommand(frame.current, muted ? "unMute" : "mute");
-              setMuted(!muted);
-            }}
+            onClick={() => setMuted(!muted)}
             aria-label={muted ? "Ligar som do trailer" : "Tirar som do trailer"}
             className="rounded-full border border-white/40 p-2 text-white hover:bg-white/10"
           >
@@ -405,9 +417,102 @@ function Hero({
   );
 }
 
-function Title({ m, className = "", textClass = "text-2xl" }: { m: CatalogMeta; className?: string; textClass?: string }) {
+/**
+ * Trailer de fundo (sem som, sem controles) pelo player do YouTube: só aparece
+ * quando começa a tocar; se o vídeo não puder tocar (bloqueado no país, sem
+ * embed), fica o fundo parado.
+ */
+function TrailerBg({
+  id,
+  muted,
+  visible,
+  onState,
+}: {
+  id: string;
+  muted: boolean;
+  visible: boolean;
+  onState: (s: "playing" | "error") => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const player = useRef<YTPlayer | null>(null);
+  const cb = useRef(onState);
+  useEffect(() => {
+    cb.current = onState;
+  });
+
+  useEffect(() => {
+    let alive = true;
+    const el = document.createElement("div");
+    host.current?.appendChild(el);
+    loadYouTubeApi()
+      .then((YT) => {
+        if (!alive) return;
+        player.current = new YT.Player(el, {
+          videoId: id,
+          width: "100%",
+          height: "100%",
+          playerVars: {
+            autoplay: 1,
+            mute: 1,
+            controls: 0,
+            loop: 1,
+            playlist: id,
+            rel: 0,
+            playsinline: 1,
+            iv_load_policy: 3,
+            disablekb: 1,
+            fs: 0,
+          },
+          events: {
+            onReady: () => {
+              player.current?.mute();
+              player.current?.playVideo();
+            },
+            onStateChange: (e) => {
+              if (e.data === YT_STATE.PLAYING) cb.current("playing");
+            },
+            onError: () => cb.current("error"),
+          },
+        });
+      })
+      .catch(() => cb.current("error"));
+    return () => {
+      alive = false;
+      player.current?.destroy();
+      player.current = null;
+      el.remove();
+    };
+  }, [id]);
+
+  useEffect(() => {
+    const p = player.current;
+    if (!p) return;
+    if (muted) p.mute();
+    else p.unMute();
+  }, [muted]);
+
+  return (
+    <div
+      ref={host}
+      className={`pointer-events-none absolute left-1/2 top-1/2 aspect-video w-[135%] -translate-x-1/2 -translate-y-1/2 transition-opacity duration-1000 [&>iframe]:h-full [&>iframe]:w-full ${
+        visible ? "opacity-100" : "opacity-0"
+      }`}
+    />
+  );
+}
+
+function Title({
+  m,
+  className = "",
+  textClass = "text-2xl",
+}: {
+  m: CatalogMeta & { originalName?: string };
+  className?: string;
+  textClass?: string;
+}) {
   const [broken, setBroken] = useState(false);
-  if (m.logo && !broken) {
+  // Logo do Cinemeta é com o nome em inglês: com nome em português, vai texto.
+  if (m.logo && !broken && !m.originalName) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
@@ -592,6 +697,7 @@ function SearchResults({
 function HoverCard({
   item,
   rect,
+  bounds,
   onKeep,
   onLeave,
   onPlay,
@@ -599,30 +705,31 @@ function HoverCard({
 }: {
   item: CatalogMeta;
   rect: DOMRect;
+  /** Área do catálogo: a prévia não passa dela. */
+  bounds: DOMRect;
   onKeep: () => void;
   onLeave: () => void;
   onPlay: () => void;
   onInfo: () => void;
 }) {
-  const [m, setM] = useState(item);
+  const [full, setFull] = useState<CatalogMeta | null>(null);
   useEffect(() => {
     let alive = true;
-    // Busca só se faltar algo (o catálogo do Cinemeta já traz quase tudo).
-    if (!item.background || !item.description || !item.rating) {
-      getDetails(item.type, item.imdbId)
-        .then((d) => {
-          if (alive && d.meta) setM({ ...d.meta, ...stripEmpty(item), description: d.meta.description ?? item.description });
-        })
-        .catch(() => {});
-    }
+    // Fundo, nota, duração e trailer vêm dos detalhes (cache: o 2º hover é na hora).
+    getDetails(item.type, item.imdbId)
+      .then((d) => {
+        if (alive && d.meta) setFull({ ...d.meta, ...stripEmpty(item) });
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
   }, [item]);
+  const m = show(full ?? item);
 
   const w = Math.max(320, rect.width * 2.2);
-  const left = Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), window.innerWidth - w - 8);
-  const top = Math.min(Math.max(8, rect.top - 40), window.innerHeight - 440);
+  const left = Math.min(Math.max(bounds.left + 8, rect.left + rect.width / 2 - w / 2), bounds.right - w - 8);
+  const top = Math.min(Math.max(bounds.top + 8, rect.top - 40), bounds.bottom - 430);
 
   return createPortal(
     <div
@@ -689,7 +796,7 @@ function Detail({
   onClose: () => void;
   onPlay: CinemaCatalogProps["onPlay"];
 }) {
-  const [m, setM] = useState<CatalogMeta>(item);
+  const [full, setFull] = useState<CatalogMeta | null>(null);
   const [episodes, setEpisodes] = useState<CatalogEpisode[] | null>(item.type === "series" ? null : []);
   const [trailer, setTrailer] = useState(false);
   const [season, setSeason] = useState<number | null>(recent?.season ?? null);
@@ -699,7 +806,7 @@ function Detail({
     getDetails(item.type, item.imdbId)
       .then((d) => {
         if (!alive) return;
-        if (d.meta) setM({ ...item, ...stripEmpty(d.meta) });
+        if (d.meta) setFull({ ...d.meta, ...stripEmpty(item) });
         setEpisodes(d.episodes);
       })
       .catch(() => alive && setEpisodes([]));
@@ -719,6 +826,7 @@ function Detail({
     return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
+  const m = show(full ?? item);
   const seasons = useMemo(() => [...new Set((episodes ?? []).map((e) => e.season))].sort((a, b) => (a || 999) - (b || 999)), [episodes]);
   const curSeason = season ?? seasons.find((s) => s > 0) ?? seasons[0];
   const shown = (episodes ?? []).filter((e) => e.season === curSeason);
