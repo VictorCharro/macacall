@@ -59,18 +59,25 @@ function images() {
   const dpr = window.devicePixelRatio || 1;
   let nat = 0;
   let shown = 0;
+  // Com srcset o naturalWidth vem corrigido pela densidade: o tamanho real
+  // do arquivo vem do "/w185/" da URL do TMDB.
+  const real = (i: HTMLImageElement) => {
+    const w = Number(/\/t\/p\/w(\d+)\//.exec(i.currentSrc)?.[1]);
+    return w ? [w, Math.round((i.naturalHeight * w) / i.naturalWidth)] : [i.naturalWidth, i.naturalHeight];
+  };
   for (const i of ok) {
-    nat += i.naturalWidth * i.naturalHeight;
+    const [rw, rh] = real(i);
+    nat += rw * rh;
     shown += Math.max(1, i.clientWidth * dpr) * Math.max(1, i.clientHeight * dpr);
   }
   const poster = ok.find((i) => i.closest("button") && i.clientWidth > 100 && i.clientWidth < 200);
   const kinds = new Map<string, string>();
   for (const i of ok) {
     const k = i.currentSrc.replace(/^https?:\/\//, "").replace(/\/(tt|tmdb)[^/]*/g, "/ID").replace(/\/[A-Za-z0-9_-]{20,}\.(jpg|png|webp)/, "/F.$1").slice(0, 60);
-    if (!kinds.has(k)) kinds.set(k, `${i.naturalWidth}x${i.naturalHeight}->${i.clientWidth}x${i.clientHeight}`);
+    if (!kinds.has(k)) kinds.set(k, `${real(i).join("x")}->${i.clientWidth}x${i.clientHeight}`);
   }
   const census = [...kinds].slice(0, 15).map(([k, v]) => `  ${k} ${v}`).join("\n");
-  return census + `\nimgs=${imgs.length} carregadas=${ok.length} pixels_decodificados=${(nat / 1e6).toFixed(1)}M (~${Math.round((nat * 4) / 1e6)}MB) pixels_na_tela=${(shown / 1e6).toFixed(1)}M exemplo_poster=${poster ? `${poster.naturalWidth}x${poster.naturalHeight}->${poster.clientWidth}x${poster.clientHeight}` : "-"}`;
+  return census + `\nimgs=${imgs.length} carregadas=${ok.length} pixels_decodificados=${(nat / 1e6).toFixed(1)}M (~${Math.round((nat * 4) / 1e6)}MB) pixels_na_tela=${(shown / 1e6).toFixed(1)}M exemplo_poster=${poster ? `${real(poster).join("x")}->${poster.clientWidth}x${poster.clientHeight}` : "-"}`;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
