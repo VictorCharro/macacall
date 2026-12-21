@@ -258,6 +258,12 @@ do app** -- o resto é secundário.
   (fundo, Assistir/Continuar, Trailer com som, sinopse, elenco, direção,
   gêneros; série com temporadas e episódios com imagem, data e sinopse, "parou
   aqui"). Busca no topo troca as fileiras por uma grade (mesmo `searchCatalog`).
+  **Busca mistura filmes e séries (21/12):** `rankResults` intercala os dois
+  tipos e ordena pelo mais parecido com a busca (igual > começa com > tem todas
+  as palavras > resto). Antes vinham todos os filmes primeiro e o Cinemeta
+  devolve 20 filmes pra "Death Note" (vários sem relação), então o anime
+  (série) ficava lá no fim e parecia sumido. Abas nos resultados: Tudo /
+  Filmes / Séries e animes (anime no Cinemeta é `series`, não tem tipo próprio).
   Escolher filme/episódio vai pros streams como antes; "Voltar" dos streams
   reabre o catálogo na tela do título (`step.detail` -> `initialDetail`).
   - **Dados:** fileiras em paralelo com prazo de 12 s cada (cache por URL);

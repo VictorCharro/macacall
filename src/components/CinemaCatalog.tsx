@@ -48,6 +48,45 @@ export type CinemaCatalogProps = {
 };
 
 const HOVER_DELAY_MS = 450;
+
+/** Minúsculo, sem acento e sem pontuação, pra comparar título com a busca. */
+function norm(s: string) {
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** 0 = título igual à busca, 1 = começa com ela, 2 = tem todas as palavras, 3 = resto. */
+function matchRank(name: string, q: string) {
+  const n = norm(name);
+  if (n === q) return 0;
+  if (n.startsWith(q)) return 1;
+  const words = q.split(" ");
+  return words.every((w) => n.includes(w)) ? 2 : 3;
+}
+
+/**
+ * Filmes e séries juntos, do mais parecido com a busca pro menos: os dois
+ * tipos entram intercalados (pra série não ficar depois de 20 filmes que só
+ * têm uma palavra parecida, ex.: Death Note) e o mais parecido sobe.
+ */
+function rankResults(query: string, movies: StremioItem[], series: StremioItem[]): StremioItem[] {
+  const q = norm(query);
+  const mixed: StremioItem[] = [];
+  for (let i = 0; i < Math.max(movies.length, series.length); i++) {
+    if (series[i]) mixed.push(series[i]);
+    if (movies[i]) mixed.push(movies[i]);
+  }
+  return mixed
+    .map((item, i) => ({ item, i, r: Math.min(matchRank(item.name, q), matchRank(localize(item as CatalogMeta).name, q)) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.item);
+}
+
+type ResultKind = "all" | "movie" | "series";
 const TRAILER_DELAY_MS = 3000;
 
 
@@ -117,7 +156,7 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions, initial
     setSearching(true);
     const t = window.setTimeout(() => {
       const lists: Record<string, StremioItem[]> = { movie: [], series: [] };
-      const show = () => setResults([...lists.movie, ...lists.series]);
+      const show = () => setResults(rankResults(q, lists.movie, lists.series));
       Promise.all(
         (["movie", "series"] as const).map((type) =>
           searchCatalog(type, q, ac.signal, (p) => {
@@ -720,14 +759,36 @@ function SearchResults({
   searching,
   ...h
 }: { results: CatalogMeta[]; searching: boolean } & CardHandlers) {
+  const [kind, setKind] = useState<ResultKind>("all");
+  const count = (k: ResultKind) => (k === "all" ? results.length : results.filter((m) => m.type === k).length);
+  const shown = kind === "all" ? results : results.filter((m) => m.type === kind);
+  const kinds: [ResultKind, string][] = [
+    ["all", "Tudo"],
+    ["movie", "Filmes"],
+    ["series", "Séries e animes"],
+  ];
   return (
     <div className="px-6 pb-8 pt-2">
-      <p className="mb-3 flex items-center gap-2 text-sm text-muted">
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted">
+        {results.length > 0 &&
+          kinds.map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKind(k)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                kind === k ? "bg-primary text-primary-foreground" : "bg-white/5 text-muted hover:text-accent"
+              }`}
+            >
+              {label} ({count(k)})
+            </button>
+          ))}
         {searching && <Loader2 className="h-4 w-4 animate-spin" />}
-        {results.length ? `${results.length} resultados` : searching ? "Buscando..." : "Nada encontrado"}
-      </p>
+        {results.length ? null : searching ? "Buscando..." : "Nada encontrado"}
+      </div>
+      {results.length > 0 && shown.length === 0 && !searching && <p className="text-sm text-muted">Nada nessa aba.</p>}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
-        {results.map((m) => (
+        {shown.map((m) => (
           <PosterCard key={`${m.type}-${m.imdbId}`} m={m} wide {...h} />
         ))}
       </div>
