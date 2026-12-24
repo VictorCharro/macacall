@@ -158,3 +158,101 @@ button:disabled {
   animation: hover-pop 160ms ease-out;
   transform-origin: center;
 }
+
+/* ---- Tema de fim de ano (temporário, src/lib/season.ts) ----
+   O <html> ganha data-season="natal" ou "anonovo" de 15/12 a 06/01. Só cores
+   e enfeites em CSS: nada aqui toca em áudio, vídeo ou transmissão. */
+html[data-season="natal"] {
+  --primary: #1f8b4c; /* verde de Natal (o vermelho fica nos enfeites) */
+}
+html[data-season="anonovo"] {
+  --primary: #b07d10; /* dourado */
+}
+html[data-season] .macacall-call {
+  --lk-accent-bg: var(--primary);
+}
+
+/* Pisca-pisca: dois estados (steps), não anima frame a frame. */
+.season-bulb {
+  width: 6px;
+  height: 8px;
+  margin-left: -3px;
+  border-radius: 50% 50% 45% 45%;
+  box-shadow: 0 0 6px currentColor;
+  animation: season-twinkle 2.4s steps(1, end) infinite;
+}
+@keyframes season-twinkle {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+/* Neve / confete das telas de entrada: só transform (fica na GPU). */
+.season-flake {
+  position: absolute;
+  top: -12px;
+  will-change: transform;
+  animation-name: season-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes season-fall {
+  to {
+    transform: translate3d(var(--drift, 0px), 105vh, 0) rotate(240deg);
+  }
+}
+
+/* Fogos da virada (9 s, uma vez). */
+.season-spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 9999px;
+  box-shadow: 0 0 8px currentColor;
+  animation: season-burst 1.5s ease-out both;
+}
+@keyframes season-burst {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateY(0) scale(0.4);
+  }
+  8% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateY(calc(var(--r) * -1)) scale(1);
+  }
+}
+.season-banner {
+  animation: season-banner 9s ease-in-out both;
+}
+@keyframes season-banner {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  10%,
+  80% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .season-bulb,
+  .season-flake,
+  .season-spark {
+    animation: none;
+  }
+}

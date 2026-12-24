@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParticipants } from "@livekit/components-react";
 import { useAvatarSeeds, useLobbyPeople } from "@/components/LobbyProvider";
 import { avatarUrl } from "@/lib/avatar";
+import { useSeason } from "@/components/Seasonal";
 import { isSpeakingId, onSpeakingChange } from "@/lib/speaking";
 import {
   desktopOverlay,
@@ -23,6 +24,7 @@ export function OverlaySync() {
   const participants = useParticipants({ updateOnlyOn: PEOPLE_EVENTS });
   const { members } = useLobbyPeople();
   const avatarSeeds = useAvatarSeeds();
+  const season = useSeason(); // avatar com/sem enfeite de fim de ano
   const [settings, setSettings] = useState(() => loadOverlaySettings());
   const [speakingVersion, setSpeakingVersion] = useState(0);
   const lastSent = useRef("");
@@ -56,7 +58,7 @@ export function OverlaySync() {
       lastSent.current = json;
       overlay.update(state);
     }, 80);
-  }, [overlay, participants, members, avatarSeeds, settings, speakingVersion]);
+  }, [overlay, participants, members, avatarSeeds, settings, speakingVersion, season]);
 
   // Saiu da call: some com o overlay.
   useEffect(() => {

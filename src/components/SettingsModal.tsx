@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell, AudioLines, Layers, AppWindow, Headphones, Square } from "lucide-react";
+import { X, Mic, Video, Volume2, Gauge, Keyboard, SlidersHorizontal, Bell, AudioLines, Layers, AppWindow, Headphones, Square, TreePine } from "lucide-react";
+import { BrandLogo, SeasonSettingsTab, useSeasonState } from "@/components/Seasonal";
 import { startMicTest, type MicTestFilter, type MicTestHandle } from "@/lib/micTest";
 import { WindowsTab } from "@/components/WindowsTab";
 import { OverlayTab } from "@/components/OverlayTab";
@@ -267,13 +268,15 @@ function VoiceVideoTab() {
   );
 }
 
-type SettingsTab = "voice" | "shortcuts" | "overlay" | "windows";
+type SettingsTab = "voice" | "shortcuts" | "overlay" | "windows" | "season";
 
 const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "voice", label: "Voz e vídeo", icon: SlidersHorizontal },
   { id: "shortcuts", label: "Atalhos", icon: Keyboard },
   { id: "overlay", label: "Jogo e overlay", icon: Layers },
   { id: "windows", label: "Windows", icon: AppWindow },
+  // Só aparece na época (15/12 a 06/01), ver src/lib/season.ts.
+  { id: "season", label: "Fim de ano", icon: TreePine },
 ];
 
 /**
@@ -285,6 +288,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<SettingsTab>("voice");
   // Overlay só existe no app desktop.
   const hasOverlay = Boolean(desktopOverlay());
+  const inSeason = Boolean(useSeasonState().season);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -313,14 +317,19 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         </button>
 
         <div className="flex flex-col items-center px-6 pb-4 pt-6 text-center">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand.png" alt="" width={44} height={44} className="mb-3 rounded-xl" />
+          <span className="mb-3">
+            <BrandLogo size={44} className="rounded-xl" />
+          </span>
           <h2 className="text-xl font-black text-accent">Configurações</h2>
           <p className="mt-1 text-sm text-muted">Microfone, câmera, som e atalhos do MacaCall</p>
         </div>
 
         <div className="flex gap-6 border-b border-border px-6">
-          {TABS.filter((t) => (t.id !== "overlay" && t.id !== "windows") || hasOverlay).map((t) => (
+          {TABS.filter(
+            (t) =>
+              (t.id === "season" ? inSeason : t.id !== "overlay" && t.id !== "windows") ||
+              (hasOverlay && (t.id === "overlay" || t.id === "windows")),
+          ).map((t) => (
             <button
               key={t.id}
               type="button"
@@ -344,6 +353,8 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
             <ShortcutsTab />
           ) : tab === "windows" ? (
             <WindowsTab />
+          ) : tab === "season" ? (
+            <SeasonSettingsTab />
           ) : (
             <OverlayTab />
           )}

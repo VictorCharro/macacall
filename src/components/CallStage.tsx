@@ -61,6 +61,7 @@ import dynamic from "next/dynamic";
 import { youtubeIdFromStream } from "@/lib/youtube";
 import { CinemaSlotProvider, useCinema, useCinemas } from "@/components/CinemaProvider";
 import { avatarUrl } from "@/lib/avatar";
+import { useSeason } from "@/components/Seasonal";
 import { useIsSpeakingId } from "@/lib/speaking";
 import { JOIN_LEAVE_EVENTS, STAGE_PARTICIPANT_EVENTS } from "@/lib/participantEvents";
 import { MAX_VOLUME, saveVolume, useSavedVolume } from "@/lib/volumes";
@@ -858,6 +859,7 @@ function Tile({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumeMenuPos, setVolumeMenuPos] = useState<{ x: number; y: number } | null>(null);
   const avatarSeeds = useAvatarSeeds();
+  useSeason(); // avatar com/sem enfeite de fim de ano
   const pings = usePings();
   const small = (size === "thumb" || compact) && !isFullscreen;
   const watchKey = isScreenShare

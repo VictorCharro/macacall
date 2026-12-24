@@ -511,6 +511,28 @@ do app** -- o resto é secundário.
   - **Avatar muda a cada abertura do app**: `sessionAvatarSeed` (aleatório
     por carregamento) vai pros outros no atributo `av` da presença do lobby;
     `useLobby().avatarSeeds` mapeia identity → semente pra lista, chat e call.
+  - **Tema de fim de ano (temporário, pedido do dono em 24/12/2026)**
+    (`lib/season.ts` + `components/Seasonal.tsx`): liga sozinho de 15/12 a
+    06/01 no horário de Brasília e some no dia 07/01. "natal" até 30/12,
+    "anonovo" de 31/12 a 06/01. O `<html>` ganha `data-season`, que troca o
+    `--primary` (verde no Natal, dourado no Ano Novo) em `globals.css`.
+    Macacos (`avatar.ts`) ganham gorro de Papai Noel, chifre de rena com nariz
+    vermelho, gorro de duende ou cachecol (Natal) / chapéu de festa, óculos de
+    estrela ou tiara com confete (Ano Novo); o macaco em si não muda, só fundo
+    e acessório (cache por tema). Logo do gorila (`BrandLogo`) com gorro ou
+    chapéu. Pisca-pisca embaixo do cabeçalho da lista de canais (`steps()`,
+    sem animar frame a frame), selo "Feliz Natal" / contagem "2027 em Xh" a
+    partir das 18h do dia 31 / "Feliz 2027". Neve (ou confete) só nas telas
+    de senha e nome. Som de entrar na call vira o "mi mi mi" de Jingle Bells.
+    Fogos de 9 s na meia-noite (um `setTimeout`, sem polling; quem abre nos
+    primeiros 20 min do ano também vê, uma vez). Desliga em Configurações >
+    Fim de ano (aba só aparece na época; `macacall-tema-fim-de-ano` no
+    localStorage). "Reduzir movimento" do sistema = sem neve, pisca e fogos.
+    Teste: `?tema=natal`, `?tema=anonovo` ou `?tema=virada` (faltam 15 s pra
+    meia-noite). Nada disso toca em áudio da call, vídeo ou transmissão; o
+    desktop não precisou de versão nova (carrega o site). Pra tirar de vez
+    depois: apagar os dois arquivos e as chamadas (`useSeason`, `BrandLogo`,
+    `Season*`, `activeSeason` em `avatar.ts`/`sounds.ts`, bloco no CSS).
   - **Configurações (engrenagem)** = `SettingsModal` com abas: "Voz e vídeo"
     (o conteúdo antigo) e "Atalhos" (`ShortcutsTab`).
   - `SettingsModal` vai por `createPortal` pro `<body>`: renderizado dentro

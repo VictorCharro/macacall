@@ -55,6 +55,15 @@ import { ATTACHMENT_MAX_BYTES, formatSize } from "@/lib/attachments";
 import { Modal } from "@/components/Modal";
 import { PingIndicator, SignalBars } from "@/components/PingIndicator";
 import { avatarUrl } from "@/lib/avatar";
+import {
+  BrandLogo,
+  NewYearFireworks,
+  SeasonBadge,
+  SeasonGreeting,
+  SeasonLights,
+  Snowfall,
+  useSeason,
+} from "@/components/Seasonal";
 import { useIsSpeakingId } from "@/lib/speaking";
 import {
   MENTION_ALL,
@@ -148,68 +157,72 @@ function PasswordGate({
   const clean = value.trim();
 
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-6 px-6 py-10 text-center">
-      <Image src="/brand.png" alt="" width={96} height={96} className="rounded-3xl" priority />
-      <h1 className="text-4xl font-bold text-accent sm:text-5xl">MacaCall</h1>
-      <p className="max-w-md text-lg text-muted">
-        Servidor fechado do bando. Digita a senha pra entrar (é só uma vez
-        neste aparelho).
-      </p>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!clean || busy) return;
-          setBusy(true);
-          setError(null);
-          try {
-            const res = await fetch("/api/auth", {
-              method: "POST",
-              headers: passwordHeaders(clean),
-            });
-            const data = (await res.json().catch(() => ({}))) as { error?: string };
-            if (res.ok) {
-              saveServerPassword(clean);
-              onDone();
-              return;
+    <>
+      <Snowfall />
+      <main className="relative z-10 flex flex-1 flex-col items-center justify-center gap-6 px-6 py-10 text-center">
+        <BrandLogo size={96} className="rounded-3xl" priority />
+        <SeasonGreeting />
+        <h1 className="text-4xl font-bold text-accent sm:text-5xl">MacaCall</h1>
+        <p className="max-w-md text-lg text-muted">
+          Servidor fechado do bando. Digita a senha pra entrar (é só uma vez
+          neste aparelho).
+        </p>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!clean || busy) return;
+            setBusy(true);
+            setError(null);
+            try {
+              const res = await fetch("/api/auth", {
+                method: "POST",
+                headers: passwordHeaders(clean),
+              });
+              const data = (await res.json().catch(() => ({}))) as { error?: string };
+              if (res.ok) {
+                saveServerPassword(clean);
+                onDone();
+                return;
+              }
+              setError(data.error ?? "Não deu pra conferir a senha");
+            } catch {
+              setError("Sem conexão com o servidor. Tenta de novo.");
+            } finally {
+              setBusy(false);
             }
-            setError(data.error ?? "Não deu pra conferir a senha");
-          } catch {
-            setError("Sem conexão com o servidor. Tenta de novo.");
-          } finally {
-            setBusy(false);
-          }
-        }}
-        className="flex w-full max-w-sm flex-col gap-3 rounded-2xl border border-border bg-card p-6 text-left shadow-sm"
-      >
-        <label className="flex flex-col gap-1 text-sm font-medium text-accent">
-          Senha do servidor
-          <input
-            type="password"
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              setError(null);
-            }}
-            autoFocus
-            autoComplete="current-password"
-            maxLength={200}
-            className="rounded-lg border border-border bg-background px-3 py-2 text-foreground outline-none focus:border-primary"
-          />
-        </label>
-        {error && (
-          <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
-            {error}
-          </p>
-        )}
-        <button
-          type="submit"
-          disabled={!clean || busy}
-          className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:brightness-95 disabled:opacity-50"
+          }}
+          className="flex w-full max-w-sm flex-col gap-3 rounded-2xl border border-border bg-card p-6 text-left shadow-sm"
         >
-          {busy ? "Conferindo..." : "Entrar"}
-        </button>
-      </form>
-    </main>
+          <label className="flex flex-col gap-1 text-sm font-medium text-accent">
+            Senha do servidor
+            <input
+              type="password"
+              value={value}
+              onChange={(e) => {
+                setValue(e.target.value);
+                setError(null);
+              }}
+              autoFocus
+              autoComplete="current-password"
+              maxLength={200}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-foreground outline-none focus:border-primary"
+            />
+          </label>
+          {error && (
+            <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={!clean || busy}
+            className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:brightness-95 disabled:opacity-50"
+          >
+            {busy ? "Conferindo..." : "Entrar"}
+          </button>
+        </form>
+      </main>
+    </>
   );
 }
 
@@ -217,49 +230,46 @@ function NameGate({ onDone }: { onDone: (name: string) => void }) {
   const [value, setValue] = useState("");
   const clean = cleanDisplayName(value);
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-6 px-6 py-10 text-center">
-      <Image
-        src="/brand.png"
-        alt=""
-        width={96}
-        height={96}
-        className="rounded-3xl"
-        priority
-      />
-      <h1 className="text-4xl font-bold text-accent sm:text-5xl">MacaCall</h1>
-      <p className="max-w-md text-lg text-muted">
-        Voz, chat e tela compartilhada em alta qualidade pro bando. Sem conta:
-        só o nome.
-      </p>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!clean) return;
-          saveDisplayName(clean);
-          onDone(clean);
-        }}
-        className="flex w-full max-w-sm flex-col gap-3 rounded-2xl border border-border bg-card p-6 text-left shadow-sm"
-      >
-        <label className="flex flex-col gap-1 text-sm font-medium text-accent">
-          Como quer ser chamado?
-          <input
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            maxLength={NAME_MAX}
-            autoFocus
-            placeholder="MacacoVoador123"
-            className="rounded-lg border border-border bg-background px-3 py-2 text-foreground outline-none focus:border-primary"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={!clean}
-          className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:brightness-95 disabled:opacity-50"
+    <>
+      <Snowfall />
+      <main className="relative z-10 flex flex-1 flex-col items-center justify-center gap-6 px-6 py-10 text-center">
+        <BrandLogo size={96} className="rounded-3xl" priority />
+        <SeasonGreeting />
+        <h1 className="text-4xl font-bold text-accent sm:text-5xl">MacaCall</h1>
+        <p className="max-w-md text-lg text-muted">
+          Voz, chat e tela compartilhada em alta qualidade pro bando. Sem conta:
+          só o nome.
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!clean) return;
+            saveDisplayName(clean);
+            onDone(clean);
+          }}
+          className="flex w-full max-w-sm flex-col gap-3 rounded-2xl border border-border bg-card p-6 text-left shadow-sm"
         >
-          Entrar
-        </button>
-      </form>
-    </main>
+          <label className="flex flex-col gap-1 text-sm font-medium text-accent">
+            Como quer ser chamado?
+            <input
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              maxLength={NAME_MAX}
+              autoFocus
+              placeholder="MacacoVoador123"
+              className="rounded-lg border border-border bg-background px-3 py-2 text-foreground outline-none focus:border-primary"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={!clean}
+            className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:brightness-95 disabled:opacity-50"
+          >
+            Entrar
+          </button>
+        </form>
+      </main>
+    </>
   );
 }
 
@@ -303,6 +313,7 @@ function AppShell() {
       <JoinNotifier />
       <ShortcutHandler />
       <MuteSounds />
+      <NewYearFireworks />
       {connected && <SharePresenceSync />}
 
       {/* Lista de canais: fixa no desktop, gaveta no celular. */}
@@ -448,6 +459,7 @@ function Avatar({
 }) {
   const avatarSeeds = useAvatarSeeds();
   const speaking = useIsSpeakingId(identity);
+  useSeason(); // redesenha com/sem gorro quando o tema liga ou desliga
   return (
     <Image
       src={avatarUrl(avatarSeeds[identity] ?? identity)}
@@ -476,15 +488,10 @@ function ChannelSidebar({ onPick }: { onPick: () => void }) {
 
   return (
     <nav className="flex h-full flex-col bg-card">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border-soft px-4 font-bold text-accent shadow-sm">
-        <Image
-          src="/brand.png"
-          alt=""
-          width={22}
-          height={22}
-          className="rounded-md"
-        />{" "}
-        MacaCall
+      <div className="relative flex h-12 shrink-0 items-center gap-2 border-b border-border-soft px-4 font-bold text-accent shadow-sm">
+        <BrandLogo size={22} className="rounded-md" /> MacaCall
+        <SeasonBadge />
+        <SeasonLights />
       </div>
 
       <div className="scroll-hover min-h-0 flex-1 overflow-y-auto px-2 py-3">
@@ -613,43 +620,43 @@ function VoiceConnectedBar() {
   if (!activeCall && !error) return null;
   return (
     <>
-    {connected && <ShareStatus />}
-    <div className="flex items-center gap-2 border-t border-border-soft bg-card-3/60 px-3 py-2">
-      <button
-        type="button"
-        onClick={() => activeCall && setActiveChannel(activeCall.roomId)}
-        className="min-w-0 flex-1 text-left"
-      >
-        <p
-          className={`flex items-center gap-1 text-xs font-bold ${error ? "text-danger" : "text-secondary"}`}
-        >
-          <Signal className="h-3.5 w-3.5" />
-          {error
-            ? "Falha na voz"
-            : connected
-              ? "Voz conectada"
-              : reconnecting
-                ? "Reconectando..."
-                : "Conectando..."}
-        </p>
-        <p className="truncate text-xs text-muted">
-          {error ?? voiceName(activeCall?.roomId ?? null)}
-        </p>
-      </button>
-      {connected && <PingIndicator />}
-      {activeCall && (
+      {connected && <ShareStatus />}
+      <div className="flex items-center gap-2 border-t border-border-soft bg-card-3/60 px-3 py-2">
         <button
           type="button"
-          onClick={leaveCall}
-          title="Desconectar"
-          aria-label="Desconectar"
-          className="rounded p-1.5 text-muted transition hover:bg-card-2 hover:text-danger"
+          onClick={() => activeCall && setActiveChannel(activeCall.roomId)}
+          className="min-w-0 flex-1 text-left"
         >
-          <PhoneOff className="h-4 w-4" />
+          <p
+            className={`flex items-center gap-1 text-xs font-bold ${error ? "text-danger" : "text-secondary"}`}
+          >
+            <Signal className="h-3.5 w-3.5" />
+            {error
+              ? "Falha na voz"
+              : connected
+                ? "Voz conectada"
+                : reconnecting
+                  ? "Reconectando..."
+                  : "Conectando..."}
+          </p>
+          <p className="truncate text-xs text-muted">
+            {error ?? voiceName(activeCall?.roomId ?? null)}
+          </p>
         </button>
-      )}
-    </div>
-    {connected && <CallQuickButtons />}
+        {connected && <PingIndicator />}
+        {activeCall && (
+          <button
+            type="button"
+            onClick={leaveCall}
+            title="Desconectar"
+            aria-label="Desconectar"
+            className="rounded p-1.5 text-muted transition hover:bg-card-2 hover:text-danger"
+          >
+            <PhoneOff className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+      {connected && <CallQuickButtons />}
     </>
   );
 }
@@ -1800,68 +1807,68 @@ function MessageMenu({
     "flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-sm transition";
   const items = (
     <>
-          <button
-            type="button"
-            className={`${item} text-foreground hover:bg-primary hover:text-white`}
-            onClick={() => {
-              setOpen(false);
-              onReply();
-            }}
-          >
-            <Reply className="h-4 w-4" /> Responder
-          </button>
-          {own && (
             <button
               type="button"
               className={`${item} text-foreground hover:bg-primary hover:text-white`}
               onClick={() => {
                 setOpen(false);
-                onEdit();
+                onReply();
               }}
             >
-              <Pencil className="h-4 w-4" /> Editar
+              <Reply className="h-4 w-4" /> Responder
             </button>
-          )}
-          {own && (
-            <button
-              type="button"
-              className={`${item} text-danger hover:bg-danger hover:text-white`}
-              onClick={(e) => {
-                setOpen(false);
-                onDelete(e.shiftKey);
-              }}
-            >
-              <Trash2 className="h-4 w-4" /> Apagar
-            </button>
-          )}
-        </>
-  );
-  return (
-    <div
-      ref={ref}
-      className={`absolute right-3 -top-3 z-20 ${open ? "" : "opacity-0 group-hover:opacity-100"}`}
-    >
-      <button
-        ref={btnRef}
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-label="Mais opções"
-        title="Mais opções"
-        className="rounded-md border border-border bg-card p-1 text-muted shadow transition hover:text-accent"
+            {own && (
+              <button
+                type="button"
+                className={`${item} text-foreground hover:bg-primary hover:text-white`}
+                onClick={() => {
+                  setOpen(false);
+                  onEdit();
+                }}
+              >
+                <Pencil className="h-4 w-4" /> Editar
+              </button>
+            )}
+            {own && (
+              <button
+                type="button"
+                className={`${item} text-danger hover:bg-danger hover:text-white`}
+                onClick={(e) => {
+                  setOpen(false);
+                  onDelete(e.shiftKey);
+                }}
+              >
+                <Trash2 className="h-4 w-4" /> Apagar
+              </button>
+            )}
+          </>
+    );
+    return (
+      <div
+        ref={ref}
+        className={`absolute right-3 -top-3 z-20 ${open ? "" : "opacity-0 group-hover:opacity-100"}`}
       >
-        <MoreHorizontal className="h-5 w-5" />
-      </button>
-      {open &&
-        createPortal(
-          <div
-            ref={floatRef}
-            style={{ left: 0, top: 0, visibility: "hidden" }}
-            className="fixed z-[60] w-44 rounded-lg border border-border bg-card-3 p-1.5 shadow-xl"
-          >
-            {items}
-          </div>,
-          document.body,
-        )}
-    </div>
-  );
-}
+        <button
+          ref={btnRef}
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-label="Mais opções"
+          title="Mais opções"
+          className="rounded-md border border-border bg-card p-1 text-muted shadow transition hover:text-accent"
+        >
+          <MoreHorizontal className="h-5 w-5" />
+        </button>
+        {open &&
+          createPortal(
+            <div
+              ref={floatRef}
+              style={{ left: 0, top: 0, visibility: "hidden" }}
+              className="fixed z-[60] w-44 rounded-lg border border-border bg-card-3 p-1.5 shadow-xl"
+            >
+              {items}
+            </div>,
+            document.body,
+          )}
+      </div>
+    );
+  }
