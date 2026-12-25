@@ -8,6 +8,7 @@ import {
   type TrackPublishOptions,
 } from "livekit-client";
 import type { DeviceKind, DevicePreferences } from "@/components/CallProvider";
+import { installGpuCodecPreference } from "@/lib/gpuCodec";
 
 export type VideoQuality = "data-saver" | "auto" | "high";
 
@@ -104,6 +105,8 @@ function getQualityPreset(quality: VideoQuality) {
 // republishAllTracks merges options into every publication.
 export function buildRoomOptions(quality: VideoQuality): RoomOptions {
   const preset = getQualityPreset(quality);
+  // NVIDIA: transmissão em H264 High pra usar a placa (lib/gpuCodec.ts).
+  installGpuCodecPreference();
   return {
     // adaptiveStream desligado: ele escolhe a camada do vídeo pelo tamanho
     // do quadro na tela de quem assiste, então uma tela 1080p num quadro de

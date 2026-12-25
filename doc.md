@@ -502,6 +502,31 @@ do app** -- o resto é secundário.
     se é placa de vídeo ou processador (`powerEfficientEncoder`) e o
     `encoderImplementation` (esperado: algo com "MediaFoundation" no lugar
     de "OpenH264").
+  - **NVIDIA pela placa também (25/12, PC de amigo a 17% de CPU)**
+    (`src/lib/gpuCodec.ts`): o Chromium pula o encoder da NVIDIA no H264
+    constrained baseline (crbug.com/1088650, `ActivateAsyncEncoder` em
+    `media_foundation_video_encode_accelerator_win.cc`), então quem tinha
+    NVIDIA transmitia no OpenH264 (processador). Com placa NVIDIA em uso
+    (WebGL renderer), antes de cada oferta o app põe o **H264 High** na frente
+    dos outros H264 com `setCodecPreferences` (sem mexer no texto do SDP).
+    O Chromium só lista High pra enviar quando a placa codifica esse perfil;
+    o servidor LiveKit aceita 640032 (High) por padrão e escolhe o primeiro
+    H264 da oferta que conhece. Quem assiste não muda nada: o LiveKit nunca
+    anuncia High pra quem recebe (de propósito, `createMediaEngine` com
+    `IsOfferer` em `pkg/rtc/transport.go`) e repassa o vídeo no 42e01f; o
+    decodificador lê o perfil do próprio vídeo. Testado local (LiveKit 1.14.1
+    + Electron 43): vídeo High publicado e assistido a 25 fps, decodificando
+    normal; reordenação aplicada na oferta e, se o High não puder ser enviado,
+    a oferta fica igual à de antes. AMD/Intel ficam como estavam (CBP pela
+    placa). `singlePeerConnection` não importa pra isso (o servidor tira o
+    High de quem assiste nos dois modos).
+  - **Desktop sempre na placa** (`desktop/main.js`): `ignore-gpu-blocklist`
+    (driver na lista do Chromium deixava vídeo e desenho da tela no
+    processador; se a placa travar de verdade o Chromium volta sozinho) e
+    `force_high_performance_gpu` (notebook usa a placa dedicada).
+  - **Painel de detalhes pra quem assiste** também mostra se decodifica pela
+    placa de vídeo ou processador (`powerEfficientDecoder`) e o
+    `decoderImplementation`; codec aparece como "H264 High" quando for.
   - **Buffer na transmissão**: `SmoothScreenShare` põe `jitterBufferTarget`
     = 200 ms nos receivers de tela e áudio da tela (voz fica sem atraso).
   - Tela cheia: cursor, nome e controles somem depois de 2s parado.

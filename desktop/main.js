@@ -25,8 +25,19 @@ const { autoUpdater } = require("electron-updater");
 // nome antigo que o Chromium 150 (Electron 43) não conhece mais, por isso
 // nada mudou. Camadas abaixo de 360p continuam no OpenH264 (regra do Chromium,
 // qualidade melhor em baixa resolução) e placas NVIDIA o Chromium pula nesse
-// perfil (crbug.com/1088650), então pra elas segue igual a hoje.
+// perfil (crbug.com/1088650): pra elas o site pede H264 High (src/lib/gpuCodec.ts),
+// perfil em que a NVIDIA não é pulada.
 app.commandLine.appendSwitch("enable-features", "PlatformH264CbpEncoding");
+
+// Usar a placa de vídeo sempre que der, sem opção pra ninguém configurar:
+//  - ignore-gpu-blocklist: o Chromium desliga a aceleração (vídeo e desenho
+//    da tela) em placas/drivers da lista dele, e aí tudo roda no processador.
+//    Se a placa travar mesmo, o próprio Chromium volta pro processador sozinho
+//    depois de algumas quedas do processo da GPU.
+//  - force_high_performance_gpu: notebook com duas placas usa a dedicada
+//    (NVIDIA/AMD) em vez da integrada, igual jogo.
+app.commandLine.appendSwitch("ignore-gpu-blocklist");
+app.commandLine.appendSwitch("force_high_performance_gpu");
 
 const APP_URL = "https://macacall.vercel.app";
 const ICON_PATH = path.join(__dirname, "icon.ico");

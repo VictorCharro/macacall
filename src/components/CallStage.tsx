@@ -1280,7 +1280,7 @@ const LIMIT_REASON: Record<string, string> = {
 function StreamStats({ trackRef }: { trackRef: TrackReference }) {
   const [text, setText] = useState("Medindo...");
   const [limit, setLimit] = useState<string | null>(null);
-  const [implText, setImplText] = useState<string | null>(null);
+  const [implText, setImplText] = useState<{ label: string; value: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -1311,8 +1311,10 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
           });
           const top = best as { w: number; codecId?: string; hw?: boolean; impl?: string } | null;
           impl = top?.impl ?? null;
-          const mime = top?.codecId ? report?.get(top.codecId)?.mimeType : undefined;
+          const codecStat = top?.codecId ? report?.get(top.codecId) : undefined;
+          const mime = codecStat?.mimeType;
           if (typeof mime === "string") codec = mime.split("/")[1]?.toUpperCase();
+          if (codec === "H264" && /profile-level-id=64/i.test(String(codecStat?.sdpFmtpLine ?? ""))) codec = "H264 High";
           if (top?.hw === true) encoder = "placa de vídeo";
           else if (top?.hw === false) encoder = "processador";
         } catch {
@@ -1332,6 +1334,23 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
           }
         }
       } else if (track instanceof RemoteVideoTrack) {
+        // Quem assiste: decodificando pela placa de vídeo ou pelo processador.
+        try {
+          const report = await track.receiver?.getStats();
+          report?.forEach((r) => {
+            if (r.type !== "inbound-rtp" || r.kind !== "video") return;
+            if (r.powerEfficientDecoder === true) encoder = "placa de vídeo";
+            else if (r.powerEfficientDecoder === false) encoder = "processador";
+            if (typeof r.decoderImplementation === "string") impl = r.decoderImplementation;
+            const c = r.codecId ? report.get(r.codecId) : undefined;
+            if (typeof c?.mimeType === "string") {
+              codec = c.mimeType.split("/")[1]?.toUpperCase();
+              if (codec === "H264" && /profile-level-id=64/i.test(String(c.sdpFmtpLine ?? ""))) codec = "H264 High";
+            }
+          });
+        } catch {
+          // sem stats: fica sem essa info
+        }
         const stats = await track.getReceiverStats();
         if (stats) {
           width = stats.frameWidth ?? 0;
@@ -1365,7 +1384,7 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
       ].filter(Boolean);
       setText(parts.join(" · "));
       setLimit(reason);
-      setImplText(impl);
+      setImplText(impl ? { label: track instanceof LocalVideoTrack ? "codificador" : "decodificador", value: impl } : null);
     }
 
     void sample();
@@ -1380,7 +1399,11 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
     <div className="pointer-events-none absolute left-3 top-3 z-20 rounded-lg border border-white/10 bg-black/75 px-2.5 py-1.5 font-mono text-[11px] text-white">
       <div>{text}</div>
       {limit && <div className="text-primary">{limit}</div>}
-      {implText && <div className="text-white/60">codificador: {implText}</div>}
+      {implText && (
+        <div className="text-white/60">
+          {implText.label}: {implText.value}
+        </div>
+      )}
     </div>
   );
 }
