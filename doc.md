@@ -524,6 +524,18 @@ do app** -- o resto é secundário.
     (driver na lista do Chromium deixava vídeo e desenho da tela no
     processador; se a placa travar de verdade o Chromium volta sozinho) e
     `force_high_performance_gpu` (notebook usa a placa dedicada).
+  - **Liga/desliga Placa de vídeo / Processador** (25/12, pedido do dono) no
+    rodapé do seletor "Transmitir tela" do desktop (`desktop/picker.html`).
+    Padrão placa de vídeo se a pessoa nunca escolheu; a escolha fica salva
+    em `encoder-pref.json` (userData) e chega no site pelo evento
+    `share-encoder-picked` (`shareSource.onEncoder` no preload). Placa = H264
+    (hardware; NVIDIA via High). Processador = **VP8** (libvpx, sempre no
+    processador no Windows). O `videoCodec` das opções da tela é um getter
+    (`withLiveCodec` em `screenShare.ts`), lido só quando o livekit-client
+    espalha as opções no `publishTrack`, ou seja, depois do seletor. No
+    navegador não tem seletor próprio: sempre placa. Testado local (cópia do
+    desktop apontando pro site local): escolha salva entre aberturas; placa
+    publicou H264, processador publicou VP8 (libvpx).
   - **Painel de detalhes pra quem assiste** também mostra se decodifica pela
     placa de vídeo ou processador (`powerEfficientDecoder`) e o
     `decoderImplementation`; codec aparece como "H264 High" quando for.

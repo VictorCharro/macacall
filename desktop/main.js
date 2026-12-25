@@ -122,6 +122,9 @@ if (!gotSingleInstanceLock) {
           callback({});
           return;
         }
+        // Placa de vídeo ou processador (liga/desliga do seletor): o site usa
+        // isso pra escolher o codec da transmissão (src/lib/screenShare.ts).
+        mainWindow?.webContents.send("share-encoder-picked", choice.encoder);
         // Nome/ícone do que foi escolhido, pro painel de transmissão do site.
         try {
           const icon = choice.source.appIcon && !choice.source.appIcon.isEmpty()
@@ -575,7 +578,7 @@ async function pickScreenSource({ withAudio }) {
     picker.loadFile(path.join(__dirname, "picker.html"));
 
     picker.once("ready-to-show", () => {
-      picker.webContents.send("picker-sources", { sources, audioApps });
+      picker.webContents.send("picker-sources", { sources, audioApps, encoder: loadEncoderPref() });
       picker.show();
     });
 
@@ -592,7 +595,9 @@ async function pickScreenSource({ withAudio }) {
         const keep = [...muted].filter((k) => !visible.has(k));
         saveAudioPrefs({ mutedExes: [...keep, ...response.mutedExes.map(String)] });
       }
-      settle(source ? { source } : null);
+      const encoder = response?.encoder === "cpu" ? "cpu" : "gpu";
+      if (source) saveEncoderPref(encoder);
+      settle(source ? { source, encoder } : null);
       picker.close();
     }
     ipcMain.on("picker-response", onResponse);
@@ -650,6 +655,26 @@ function saveAudioPrefs(prefs) {
     fs.writeFileSync(AUDIO_PREFS_PATH(), JSON.stringify(prefs));
   } catch {
     // sem onde salvar: só não lembra da escolha
+  }
+}
+
+// Liga/desliga do seletor: transmitir pela placa de vídeo (padrão, se a
+// pessoa nunca escolheu) ou pelo processador. Fica salvo entre aberturas.
+const ENCODER_PREF_PATH = () => path.join(app.getPath("userData"), "encoder-pref.json");
+
+function loadEncoderPref() {
+  try {
+    return JSON.parse(fs.readFileSync(ENCODER_PREF_PATH(), "utf8")).encoder === "cpu" ? "cpu" : "gpu";
+  } catch {
+    return "gpu";
+  }
+}
+
+function saveEncoderPref(encoder) {
+  try {
+    fs.writeFileSync(ENCODER_PREF_PATH(), JSON.stringify({ encoder: encoder === "cpu" ? "cpu" : "gpu" }));
+  } catch {
+    // sem onde salvar: volta pra placa de vídeo na próxima
   }
 }
 

@@ -151,6 +151,44 @@ export function shareMaxMbps(settings: ShareSettings) {
   return MAX_KBPS[settings.resolution][settings.fps] / 1000;
 }
 
+// ---------------------------------------------------------------------------
+// Placa de vídeo x processador (liga/desliga no seletor de tela do desktop;
+// padrão placa de vídeo, fica salvo no desktop). Placa = H264 (encoder de
+// hardware; NVIDIA via H264 High, lib/gpuCodec.ts). Processador = VP8, que
+// no Windows sempre roda no processador (libvpx) -- pra quando a placa dá
+// problema (tela preta, travando). No navegador não tem seletor: placa.
+// ---------------------------------------------------------------------------
+export type ShareEncoder = "gpu" | "cpu";
+let shareEncoder: ShareEncoder = "gpu";
+
+if (typeof window !== "undefined") {
+  (
+    window as unknown as {
+      macacallDesktop?: { shareSource?: { onEncoder?: (cb: (e: ShareEncoder) => void) => void } };
+    }
+  ).macacallDesktop?.shareSource?.onEncoder?.((encoder) => {
+    shareEncoder = encoder === "cpu" ? "cpu" : "gpu";
+  });
+}
+
+export function currentShareEncoder(): ShareEncoder {
+  return shareEncoder;
+}
+
+/**
+ * O codec é lido só na hora de publicar (o livekit-client espalha as opções
+ * depois do getDisplayMedia, ou seja, depois do seletor), então o
+ * liga/desliga escolhido no seletor já vale pra essa transmissão.
+ */
+function withLiveCodec(publish: TrackPublishOptions, gpuCodec: VideoCodec): TrackPublishOptions {
+  Object.defineProperty(publish, "videoCodec", {
+    enumerable: true,
+    configurable: true,
+    get: () => (shareEncoder === "cpu" ? "vp8" : gpuCodec),
+  });
+  return publish;
+}
+
 export function buildScreenShareOptions(settings: ShareSettings): {
   capture: ScreenShareCaptureOptions;
   publish: TrackPublishOptions;
@@ -180,8 +218,7 @@ export function buildScreenShareOptions(settings: ShareSettings): {
       surfaceSwitching: "include",
       selfBrowserSurface: "exclude",
     },
-    publish: {
-      videoCodec: profile.codec,
+    publish: withLiveCodec({
       degradationPreference: profile.degradation,
       simulcast: true,
       screenShareEncoding: {
@@ -194,7 +231,7 @@ export function buildScreenShareOptions(settings: ShareSettings): {
       forceStereo: settings.audio,
       dtx: false,
       red: false,
-    },
+    }, profile.codec),
   };
 }
 
@@ -408,8 +445,10 @@ export const CINEMA_SETTINGS: ShareSettings = {
 };
 
 function cinemaPublish(publish: TrackPublishOptions): TrackPublishOptions {
-  return {
-    ...publish,
+  const { videoCodec: _codec, ...rest } = publish;
+  void _codec;
+  return withLiveCodec({
+    ...rest,
     name: CINEMA_NAME,
     screenShareEncoding: {
       ...publish.screenShareEncoding,
@@ -417,7 +456,7 @@ function cinemaPublish(publish: TrackPublishOptions): TrackPublishOptions {
       maxFramerate: 30,
       priority: "high",
     },
-  };
+  }, PROFILE_ENCODING[FIXED_PROFILE].codec);
 }
 
 export async function startCinema(lp: LocalParticipant) {

@@ -28,6 +28,12 @@ contextBridge.exposeInMainWorld("macacallDesktop", {
       ipcRenderer.on("share-source-picked", listener);
       return () => ipcRenderer.removeListener("share-source-picked", listener);
     },
+    // "gpu" (placa de vídeo) ou "cpu" (processador), do liga/desliga do seletor.
+    onEncoder: (callback) => {
+      const listener = (_event, encoder) => callback(encoder === "cpu" ? "cpu" : "gpu");
+      ipcRenderer.on("share-encoder-picked", listener);
+      return () => ipcRenderer.removeListener("share-encoder-picked", listener);
+    },
   },
   // Aviso de quem entrou numa call (janelinha no canto da tela).
   joinToast: {

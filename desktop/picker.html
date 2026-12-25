@@ -108,8 +108,27 @@
   .audio .tag { margin-left: auto; font-size: 11px; color: #949ba4; }
   .audio input { width: 16px; height: 16px; accent-color: #5865f2; }
 
+  /* Liga/desliga placa de vídeo x processador (lado direito = placa). */
+  .encoder { margin-right: auto; display: flex; flex-direction: column; gap: 3px; }
+  .encoder .row { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; }
+  .encoder .side { color: #80848e; cursor: pointer; transition: color .12s; }
+  .encoder .side.on { color: #fff; }
+  .switch {
+    position: relative; width: 44px; height: 24px; flex: none;
+    border: none; border-radius: 999px; padding: 0; cursor: pointer;
+    background: #4e5058; transition: background .15s;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px;
+    width: 18px; height: 18px; border-radius: 50%; background: #fff;
+    transition: transform .15s;
+  }
+  .switch.gpu { background: #23a55a; }
+  .switch.gpu::after { transform: translateX(20px); }
+  .encoder .hint { font-size: 11px; color: #949ba4; }
+
   .actions {
-    display: flex; justify-content: flex-end; gap: 8px;
+    display: flex; justify-content: flex-end; align-items: center; gap: 8px;
     padding: 14px 20px;
     background: #2b2d31;
   }
@@ -146,6 +165,14 @@
   </div>
 
   <div class="actions">
+    <div class="encoder">
+      <div class="row">
+        <span class="side" id="enc-cpu">Processador</span>
+        <button class="switch gpu" id="enc-switch" role="switch" aria-checked="true" title="Placa de vídeo ou processador"></button>
+        <span class="side on" id="enc-gpu">Placa de vídeo</span>
+      </div>
+      <div class="hint" id="enc-hint"></div>
+    </div>
     <button class="btn ghost" id="cancel">Cancelar</button>
     <button class="btn primary" id="go" disabled>Transmitir</button>
   </div>
@@ -173,8 +200,31 @@
             .filter((input) => !input.checked)
             .map((input) => input.dataset.key)
         : null;
-      window.pickerAPI.choose(selected, muted);
+      window.pickerAPI.choose(selected, muted, encoder);
     };
+
+    // Placa de vídeo (padrão) ou processador pra transmitir. Fica salvo.
+    let encoder = "gpu";
+    const HINTS = {
+      gpu: "Recomendado: deixa o PC mais leve pra jogar.",
+      cpu: "Use só se a transmissão ficar preta ou travando.",
+    };
+    function renderEncoder() {
+      const gpu = encoder === "gpu";
+      const sw = document.getElementById("enc-switch");
+      sw.classList.toggle("gpu", gpu);
+      sw.setAttribute("aria-checked", String(gpu));
+      document.getElementById("enc-gpu").classList.toggle("on", gpu);
+      document.getElementById("enc-cpu").classList.toggle("on", !gpu);
+      document.getElementById("enc-hint").textContent = HINTS[encoder];
+    }
+    document.getElementById("enc-switch").onclick = () => {
+      encoder = encoder === "gpu" ? "cpu" : "gpu";
+      renderEncoder();
+    };
+    document.getElementById("enc-gpu").onclick = () => { encoder = "gpu"; renderEncoder(); };
+    document.getElementById("enc-cpu").onclick = () => { encoder = "cpu"; renderEncoder(); };
+    renderEncoder();
 
     document.querySelectorAll(".tab").forEach((btn) => {
       btn.onclick = () => {
@@ -259,6 +309,8 @@
     window.pickerAPI.onSources((data) => {
       sources = data.sources || [];
       audioApps = data.audioApps;
+      encoder = data.encoder === "cpu" ? "cpu" : "gpu";
+      renderEncoder();
       // Sem nenhum app aberto, já abre na aba de telas.
       if (!sources.some((s) => s.kind === "window")) {
         tab = "screen";
