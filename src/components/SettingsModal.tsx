@@ -300,7 +300,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex animate-overlay-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm sm:p-8"
+      className="fixed inset-0 z-[60] flex animate-overlay-in items-center justify-center bg-black/70 p-4 sm:p-8"
       onClick={onClose}
     >
       <div

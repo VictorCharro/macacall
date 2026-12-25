@@ -30,9 +30,11 @@ export function setWatching(identity: string, value: boolean) {
   listeners.forEach((l) => l());
 }
 
-// A sua própria transmissão: por padrão você se vê; dá pra esconder a
-// prévia (só no seu app, quem assiste continua recebendo normal).
-let ownHidden = false;
+// A sua própria transmissão: por padrão a prévia fica escondida (mostrar a
+// própria captura em 1080p/60 o tempo todo puxava GPU à toa enquanto você
+// joga). "Ver minha transmissão" mostra, só no seu app; quem assiste recebe
+// igual de qualquer jeito.
+let ownHidden = true;
 
 export function isOwnWatched() {
   return !ownHidden;

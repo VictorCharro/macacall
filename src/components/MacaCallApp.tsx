@@ -55,6 +55,7 @@ import { ATTACHMENT_MAX_BYTES, formatSize } from "@/lib/attachments";
 import { Modal } from "@/components/Modal";
 import { PingIndicator, SignalBars } from "@/components/PingIndicator";
 import { avatarUrl } from "@/lib/avatar";
+import { startIdleAnimationPause } from "@/lib/idleAnimations";
 import {
   BrandLogo,
   NewYearFireworks,
@@ -98,6 +99,7 @@ const SettingsModal = dynamic(() => import("@/components/SettingsModal").then((m
  * (conexão do lobby, canal selecionado, chat) fica no LobbyProvider, acima.
  */
 export function MacaCallApp() {
+  useEffect(() => startIdleAnimationPause(), []);
   // Só roda no navegador (AppEntry carrega com ssr:false), então dá pra ler
   // o localStorage direto no estado inicial.
   const [name, setName] = useState(() => loadDisplayName());

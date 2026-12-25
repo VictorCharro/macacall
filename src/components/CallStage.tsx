@@ -991,11 +991,15 @@ function Tile({
       onClick={isFullscreen ? undefined : onFocus}
       title={isFullscreen ? undefined : focusHint}
       onContextMenu={handleContextMenu}
-      className={`group relative overflow-hidden rounded-2xl border-2 bg-card-2 shadow-xl transition ${TILE_SIZE[size]} ${
-        isSpeaking
-          ? "border-secondary shadow-secondary/20 ring-4 ring-secondary/25"
-          : isScreenShare
-            ? "border-primary/40"
+      className={`group relative overflow-hidden rounded-2xl border-2 bg-card-2 ${
+        // Tela: borda fixa, sem sombra animada nem anel de fala por cima do
+        // vídeo (cada piscada de fala repintava o quadro inteiro na GPU).
+        isScreenShare ? "" : "shadow-xl transition-colors"
+      } ${TILE_SIZE[size]} ${
+        isScreenShare
+          ? "border-primary/40"
+          : isSpeaking
+            ? "border-secondary ring-4 ring-secondary/25"
             : "border-border"
       } ${onFocus && !hideChrome ? "cursor-pointer hover:border-secondary/60" : ""} ${
         isFullscreen ? "!aspect-auto !h-screen !w-screen !max-h-none !rounded-none !border-0" : ""
@@ -1069,7 +1073,7 @@ function Tile({
       )}
 
       <span
-        className={`absolute z-20 flex items-center rounded-lg border border-white/10 bg-black/60 font-semibold text-white backdrop-blur transition-opacity duration-300 ${
+        className={`absolute z-20 flex items-center rounded-lg border border-white/10 bg-black/70 font-semibold text-white transition-opacity duration-300 ${
           small
             ? "bottom-1.5 left-1.5 max-w-[calc(100%-0.75rem)] gap-1 px-1.5 py-0.5 text-[11px]"
             : "bottom-3 left-3 max-w-[calc(100%-1.5rem)] gap-2 px-2.5 py-1 text-xs"
@@ -1373,7 +1377,7 @@ function StreamStats({ trackRef }: { trackRef: TrackReference }) {
   }, [trackRef]);
 
   return (
-    <div className="pointer-events-none absolute left-3 top-3 z-20 rounded-lg border border-white/10 bg-black/70 px-2.5 py-1.5 font-mono text-[11px] text-white backdrop-blur">
+    <div className="pointer-events-none absolute left-3 top-3 z-20 rounded-lg border border-white/10 bg-black/75 px-2.5 py-1.5 font-mono text-[11px] text-white">
       <div>{text}</div>
       {limit && <div className="text-primary">{limit}</div>}
       {implText && <div className="text-white/60">codificador: {implText}</div>}

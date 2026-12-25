@@ -256,3 +256,10 @@ html[data-season] .macacall-call {
     animation: none;
   }
 }
+
+/* App fora de foco/minimizado (src/lib/idleAnimations.ts): animações
+   infinitas param, pra janela não ficar redesenhando à toa na GPU. Os fogos
+   da virada (curtos) continuam. */
+html[data-idle] *:not(.season-spark):not(.season-banner) {
+  animation-play-state: paused !important;
+}

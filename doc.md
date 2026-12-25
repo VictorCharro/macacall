@@ -511,6 +511,16 @@ do app** -- o resto é secundário.
   - **Avatar muda a cada abertura do app**: `sessionAvatarSeed` (aleatório
     por carregamento) vai pros outros no atributo `av` da presença do lobby;
     `useLobby().avatarSeeds` mapeia identity → semente pra lista, chat e call.
+  - **GPU leve (25/12, ele reclamou de GPU alta ao transmitir/assistir)**:
+    nada de `backdrop-blur` por cima de vídeo (o rótulo do nome e o painel de
+    detalhes reborravam a cada quadro do vídeo; o modal de Configurações
+    também tirou o blur); quadro de tela sem sombra/`transition` e sem anel de
+    fala (piscava e repintava o quadro inteiro); a prévia da própria
+    transmissão começa escondida (`lib/watching.ts`, "Ver minha transmissão"
+    mostra); com o app fora de foco ou minimizado as animações infinitas
+    pausam (`lib/idleAnimations.ts` + `html[data-idle]` no CSS). Não mexe em
+    encoder, bitrate, resolução nem áudio. **Não usar `backdrop-blur` em nada
+    que fique por cima de vídeo.**
   - **Tema de fim de ano (temporário, pedido do dono em 24/12/2026)**
     (`lib/season.ts` + `components/Seasonal.tsx`): liga sozinho de 15/12 a
     06/01 no horário de Brasília e some no dia 07/01. "natal" até 30/12,
