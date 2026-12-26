@@ -36,7 +36,13 @@ export type CatalogMeta = StremioItem & {
   trailers?: string[];
 };
 
-export type CatalogRow = { key: string; title: string; items: CatalogMeta[] };
+export type CatalogRow = {
+  key: string;
+  title: string;
+  items: CatalogMeta[];
+  /** Gênero da fileira (ex.: "Horror"): mostra "Ver tudo", que abre a categoria. */
+  genre?: string;
+};
 
 export type CatalogEpisode = StremioEpisode & { overview?: string };
 
@@ -178,7 +184,7 @@ function toMeta(m: RawMeta, type: StremioType): CatalogMeta | null {
 
 /* --------------------------------- fileiras -------------------------------- */
 
-type RowSpec = { key: string; title: string; addon: AddonRef; type: StremioType; path: string };
+type RowSpec = { key: string; title: string; addon: AddonRef; type: StremioType; path: string; genre?: string };
 
 const GENRES: [string, string][] = [
   ["Action", "Ação"],
@@ -233,6 +239,7 @@ async function rowSpecs(): Promise<RowSpec[]> {
       addon: CINEMETA,
       type: "movie",
       path: `catalog/movie/top/genre=${encodeURIComponent(g)}.json`,
+      genre: g,
     });
   }
   return specs;
@@ -266,13 +273,106 @@ export async function loadRows(signal: AbortSignal, onUpdate: (rows: CatalogRow[
             if (!localized.has(m.imdbId)) localized.set(m.imdbId, { name: m.name, description: m.description });
           }
         }
-        got[i] = { key: s.key, title: s.title, items };
+        got[i] = { key: s.key, title: s.title, items, genre: s.genre };
       } catch {
         got[i] = null;
       }
       emit();
     }),
   );
+}
+
+/* -------------------------------- categorias ------------------------------- */
+
+/**
+ * Categorias (gêneros) pra filtrar o catálogo: vêm dos catálogos dos addons
+ * instalados que aceitam o filtro `genre` (o Cinemeta tem em "Popular" de
+ * filmes e de séries). Mesmo gênero em filme e série (ou em addons diferentes)
+ * vira uma categoria só, com várias fontes. Anime no Cinemeta é série com
+ * gênero Animation, então "Animação e animes" junta os dois.
+ */
+export type CategorySource = { addon: AddonRef; type: StremioType; catalog: string; value: string };
+export type Category = { key: string; label: string; sources: CategorySource[] };
+
+/** Nome da categoria quando é diferente do gênero traduzido. */
+const CATEGORY_LABEL: Record<string, string> = { Animation: "Animação e animes" };
+const YEARS = /^\d{4}$/;
+let categoriesPromise: Promise<Category[]> | null = null;
+
+type GenreExtra = { name: string; options?: string[]; isRequired?: boolean };
+
+export function loadCategories(): Promise<Category[]> {
+  if (!categoriesPromise) {
+    categoriesPromise = buildCategories();
+    categoriesPromise.then(
+      (c) => {
+        if (!c.length) categoriesPromise = null;
+      },
+      () => (categoriesPromise = null),
+    );
+  }
+  return categoriesPromise;
+}
+
+async function buildCategories(): Promise<Category[]> {
+  const byLabel = new Map<string, Category>();
+  const addons = loadAddons();
+  const lists = await Promise.all(
+    addons.map(async (addon) => {
+      try {
+        const m = await getManifest(addon);
+        const out: CategorySource[] = [];
+        for (const type of ["movie", "series"] as const) {
+          // Um catálogo por tipo: o primeiro com filtro de gênero (o "Popular" do Cinemeta).
+          const cat = (m.catalogs ?? []).find((c) => {
+            if (c.type !== type) return false;
+            const g = (c.extra as GenreExtra[] | undefined)?.find((e) => e.name === "genre");
+            const others = c.extra?.some((e) => e.name !== "genre" && e.isRequired) || c.extraRequired?.some((e) => e !== "genre");
+            return Boolean(g?.options?.length && !others && !g.options.every((o) => YEARS.test(o)));
+          });
+          const g = (cat?.extra as GenreExtra[] | undefined)?.find((e) => e.name === "genre");
+          for (const value of g?.options ?? []) {
+            if (YEARS.test(value)) continue;
+            out.push({ addon, type, catalog: cat!.id, value });
+          }
+        }
+        return out;
+      } catch {
+        return [];
+      }
+    }),
+  );
+  for (const src of lists.flat()) {
+    const label = CATEGORY_LABEL[src.value] ?? GENRE_PT[src.value] ?? src.value;
+    const key = norm(label);
+    let c = byLabel.get(key);
+    if (!c) byLabel.set(key, (c = { key, label, sources: [] }));
+    c.sources.push(src);
+  }
+  return [...byLabel.values()].sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+}
+
+const categoryCache = new Map<string, CatalogMeta[]>();
+
+/**
+ * Uma página de uma fonte da categoria. `skip` = quantos dessa fonte já
+ * vieram (padrão do Stremio). Vazio = acabou.
+ */
+export async function loadCategoryPage(src: CategorySource, skip: number, signal: AbortSignal): Promise<CatalogMeta[]> {
+  const extra = `genre=${encodeURIComponent(src.value)}${skip ? `&skip=${skip}` : ""}`;
+  const url = `${baseUrl(src.addon)}/catalog/${src.type}/${encodeURIComponent(src.catalog)}/${extra}.json`;
+  let items = categoryCache.get(url);
+  if (!items) {
+    const data = await fetchJson<{ metas?: RawMeta[] }>(url, withTimeout(signal, ROW_DEADLINE_MS));
+    items = (data.metas ?? []).map((m) => toMeta(m, src.type)).filter((x): x is CatalogMeta => x !== null);
+    categoryCache.set(url, items);
+  }
+  if (src.addon.url !== CINEMETA.url) {
+    for (const m of items) {
+      if (!localized.has(m.imdbId)) localized.set(m.imdbId, { name: m.name, description: m.description });
+    }
+  }
+  return items;
 }
 
 /* --------------------------------- detalhes -------------------------------- */

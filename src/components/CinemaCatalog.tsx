@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
@@ -15,6 +16,7 @@ import {
   VolumeX,
   X,
   Film,
+  LayoutGrid,
 } from "lucide-react";
 import { canResume, fmtTime, type RecentWatch } from "@/lib/cinemaRecent";
 import { searchCatalog, type StremioEpisode, type StremioItem } from "@/lib/stremio";
@@ -22,12 +24,15 @@ import {
   findPortuguese,
   getDetails,
   imgSrc,
+  loadCategories,
+  loadCategoryPage,
   loadRows,
   localize,
   metahub,
   type CatalogEpisode,
   type CatalogMeta,
   type CatalogRow,
+  type Category,
 } from "@/lib/cinemaCatalog";
 import { loadYouTubeApi, YT_STATE, type YTPlayer } from "@/lib/youtube";
 
@@ -135,15 +140,43 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions, initial
   const [searching, setSearching] = useState(false);
   const [detail, setDetail] = useState<CatalogMeta | null>(initialDetail ?? null);
   const [hover, setHover] = useState<{ item: CatalogMeta; rect: DOMRect; bounds: DOMRect } | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [category, setCategory] = useState<Category | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const hoverTimer = useRef<number | undefined>(undefined);
   const hideTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const ac = new AbortController();
     loadRows(ac.signal, setRows).catch(() => {});
-    return () => ac.abort();
+    let alive = true;
+    loadCategories()
+      .then((c) => alive && setCategories(c))
+      .catch(() => {});
+    return () => {
+      alive = false;
+      ac.abort();
+    };
   }, []);
+
+  // Escolher categoria limpa a busca e vice-versa (um filtro por vez).
+  const onQuery = useCallback((q: string) => {
+    setQuery(q);
+    if (q.trim()) setCategory(null);
+  }, []);
+  const pickCategory = useCallback((c: Category | null) => {
+    setQuery("");
+    setCategory(c);
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, []);
+  const pickGenre = useCallback(
+    (genre: string) => {
+      const c = categories.find((x) => x.sources.some((s) => s.value === genre));
+      if (c) pickCategory(c);
+    },
+    [categories, pickCategory],
+  );
 
   useEffect(() => {
     const q = query.trim();
@@ -229,14 +262,34 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions, initial
   return (
     <div ref={rootRef} className="relative flex h-full min-h-0 flex-col bg-card">
       <div
+        ref={scrollRef}
         onScroll={hover ? cancelHover : undefined}
         className="scroll-hover min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
       >
-        <TopBar query={query} onQuery={setQuery} actions={actions} overHero={!results} />
+        <TopBar
+          query={query}
+          onQuery={onQuery}
+          actions={actions}
+          overHero={!results && !category}
+          categories={categories}
+          category={category}
+          onCategory={pickCategory}
+        />
         {results ? (
-          <SearchResults
+          <ResultsGrid
             results={results}
-            searching={searching}
+            loading={searching}
+            loadingText="Buscando..."
+            onEnter={onCardEnter}
+            onLeave={onCardLeave}
+            onOpen={openDetail}
+          />
+        ) : category ? (
+          <CategoryView
+            key={category.key}
+            category={category}
+            categories={categories}
+            onCategory={pickCategory}
             onEnter={onCardEnter}
             onLeave={onCardLeave}
             onOpen={openDetail}
@@ -248,11 +301,24 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions, initial
               {recent.length > 0 && (
                 <ContinueRow recent={recent} onPick={(r) => openDetail(asMeta(r))} onForget={onForgetRecent} />
               )}
+              {categories.length > 0 && (
+                <section className="px-6">
+                  <h3 className="mb-2 text-lg font-bold text-white">Categorias</h3>
+                  <CategoryChips categories={categories} active={null} onPick={pickCategory} />
+                </section>
+              )}
               {rows === null || rows.length === 0 ? (
                 <RowSkeleton />
               ) : (
                 rows.map((r) => (
-                  <PosterRow key={r.key} row={r} onEnter={onCardEnter} onLeave={onCardLeave} onOpen={openDetail} />
+                  <PosterRow
+                    key={r.key}
+                    row={r}
+                    onMore={r.genre && categories.length ? pickGenre : undefined}
+                    onEnter={onCardEnter}
+                    onLeave={onCardLeave}
+                    onOpen={openDetail}
+                  />
                 ))
               )}
             </div>
@@ -291,11 +357,17 @@ const TopBar = memo(function TopBar({
   onQuery,
   actions,
   overHero,
+  categories,
+  category,
+  onCategory,
 }: {
   query: string;
   onQuery: (q: string) => void;
   actions?: ReactNode;
   overHero: boolean;
+  categories: Category[];
+  category: Category | null;
+  onCategory: (c: Category | null) => void;
 }) {
   return (
     <div
@@ -306,6 +378,7 @@ const TopBar = memo(function TopBar({
       <Clapperboard className="h-5 w-5 text-secondary" />
       <p className="font-bold text-white">Cinema</p>
       <div className="ml-auto flex items-center gap-3">
+        {categories.length > 0 && <CategoryMenu categories={categories} active={category} onPick={onCategory} />}
         <label className="flex w-64 items-center gap-2 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 text-sm focus-within:border-white/40">
           <Search className="h-4 w-4 text-white/60" />
           <input
@@ -605,14 +678,26 @@ type CardHandlers = {
   onOpen: (m: CatalogMeta) => void;
 };
 
-function Scroller({ title, children }: { title: string; children: ReactNode }) {
+function Scroller({ title, children, onMore }: { title: string; children: ReactNode; onMore?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const by = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.85, behavior: "smooth" });
   return (
     // Fileira fora da tela não é desenhada (content-visibility); o tamanho
     // reservado evita a barra de rolagem pular.
     <section className="group/row [contain-intrinsic-block-size:auto_265px] [content-visibility:auto]">
-      <h3 className="mb-2 px-6 text-lg font-bold text-white">{title}</h3>
+      <div className="mb-2 flex items-baseline gap-3 px-6">
+        <h3 className="text-lg font-bold text-white">{title}</h3>
+        {onMore && (
+          <button
+            type="button"
+            onClick={onMore}
+            className="flex items-center text-sm font-semibold text-secondary hover:underline"
+          >
+            Ver tudo
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        )}
+      </div>
       <div className="relative">
         <div ref={ref} className="no-scrollbar flex gap-2 overflow-x-auto scroll-smooth px-6 pb-1">
           {children}
@@ -638,9 +723,14 @@ function Scroller({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const PosterRow = memo(function PosterRow({ row, ...h }: { row: CatalogRow } & CardHandlers) {
+const PosterRow = memo(function PosterRow({
+  row,
+  onMore,
+  ...h
+}: { row: CatalogRow; onMore?: (genre: string) => void } & CardHandlers) {
+  const genre = row.genre;
   return (
-    <Scroller title={row.title}>
+    <Scroller title={row.title} onMore={onMore && genre ? () => onMore(genre) : undefined}>
       {row.items.map((m) => (
         <PosterCard key={m.imdbId} m={m} {...h} />
       ))}
@@ -754,12 +844,23 @@ function RowSkeleton() {
   );
 }
 
-function SearchResults({
+function ResultsGrid({
   results,
-  searching,
+  loading,
+  loadingText,
+  hasMore = false,
+  onMore,
   ...h
-}: { results: CatalogMeta[]; searching: boolean } & CardHandlers) {
+}: {
+  results: CatalogMeta[];
+  loading: boolean;
+  loadingText: string;
+  /** Categoria: ainda tem página pra carregar (carrega sozinho ao chegar no fim). */
+  hasMore?: boolean;
+  onMore?: () => void;
+} & CardHandlers) {
   const [kind, setKind] = useState<ResultKind>("all");
+  const sentinel = useRef<HTMLDivElement>(null);
   const count = (k: ResultKind) => (k === "all" ? results.length : results.filter((m) => m.type === k).length);
   const shown = kind === "all" ? results : results.filter((m) => m.type === kind);
   const kinds: [ResultKind, string][] = [
@@ -767,6 +868,16 @@ function SearchResults({
     ["movie", "Filmes"],
     ["series", "Séries e animes"],
   ];
+  const canMore = Boolean(onMore && hasMore && !loading && results.length);
+
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !canMore) return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && onMore?.(), { rootMargin: "600px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [canMore, onMore, shown.length]);
+
   return (
     <div className="px-6 pb-8 pt-2">
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted">
@@ -780,18 +891,251 @@ function SearchResults({
                 kind === k ? "bg-primary text-primary-foreground" : "bg-white/5 text-muted hover:text-accent"
               }`}
             >
-              {label} ({count(k)})
+              {label} ({count(k)}{hasMore ? "+" : ""})
             </button>
           ))}
-        {searching && <Loader2 className="h-4 w-4 animate-spin" />}
-        {results.length ? null : searching ? "Buscando..." : "Nada encontrado"}
+        {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+        {results.length ? null : loading ? loadingText : "Nada encontrado"}
       </div>
-      {results.length > 0 && shown.length === 0 && !searching && <p className="text-sm text-muted">Nada nessa aba.</p>}
+      {results.length > 0 && shown.length === 0 && !loading && !hasMore && (
+        <p className="text-sm text-muted">Nada nessa aba.</p>
+      )}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
         {shown.map((m) => (
           <PosterCard key={`${m.type}-${m.imdbId}`} m={m} wide {...h} />
         ))}
       </div>
+      {onMore && results.length > 0 && (hasMore || loading) && (
+        <div ref={sentinel} className="flex justify-center pt-5">
+          {loading ? (
+            <span className="flex items-center gap-2 text-sm text-muted">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Carregando mais...
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onMore}
+              className="rounded-full bg-white/10 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/20"
+            >
+              Carregar mais
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------- categorias ------------------------------- */
+
+/** Todas as categorias como botões (escolhida fica destacada; clicar nela de novo tira o filtro). */
+function CategoryChips({
+  categories,
+  active,
+  onPick,
+}: {
+  categories: Category[];
+  active: Category | null;
+  onPick: (c: Category | null) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {categories.map((c) => {
+        const on = active?.key === c.key;
+        return (
+          <button
+            key={c.key}
+            type="button"
+            onClick={() => onPick(on ? null : c)}
+            className={`rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors ${
+              on ? "bg-white text-black" : "bg-white/10 text-white/85 hover:bg-white/20 hover:text-white"
+            }`}
+          >
+            {c.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Botão "Categorias" do topo: abre a lista de gêneros (fecha ao escolher ou clicar fora). */
+function CategoryMenu({
+  categories,
+  active,
+  onPick,
+}: {
+  categories: Category[];
+  active: Category | null;
+  onPick: (c: Category | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors ${
+          active ? "border-white bg-white text-black" : "border-white/15 bg-black/55 text-white hover:border-white/40"
+        }`}
+      >
+        <LayoutGrid className="h-4 w-4" />
+        {active ? active.label : "Categorias"}
+        <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-40 mt-2 w-[440px] rounded-xl border border-white/10 bg-card-2 p-3 shadow-2xl">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Escolha uma categoria</p>
+          <CategoryChips
+            categories={categories}
+            active={active}
+            onPick={(c) => {
+              setOpen(false);
+              onPick(c);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Tela de uma categoria: filmes e séries daquele gênero intercalados (mais
+ * populares primeiro), com as mesmas abas da busca, e mais páginas ao rolar.
+ */
+function CategoryView({
+  category,
+  categories,
+  onCategory,
+  ...h
+}: {
+  category: Category;
+  categories: Category[];
+  onCategory: (c: Category | null) => void;
+} & CardHandlers) {
+  const n = category.sources.length;
+  const lists = useRef<CatalogMeta[][]>(Array.from({ length: n }, () => []));
+  const skips = useRef<number[]>(Array(n).fill(0));
+  const done = useRef<boolean[]>(Array(n).fill(false));
+  const busy = useRef(false);
+  const ac = useRef<AbortController | null>(null);
+  // Cópia pra tela (as refs são do carregamento, que roda fora do render).
+  const [view, setView] = useState<{ lists: CatalogMeta[][]; done: boolean[] }>(() => ({
+    lists: Array.from({ length: n }, () => []),
+    done: Array(n).fill(false),
+  }));
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  const more = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setLoading(true);
+    setFailed(false);
+    const signal = (ac.current ??= new AbortController()).signal;
+    let ok = false;
+    await Promise.all(
+      category.sources.map(async (src, i) => {
+        if (done.current[i]) return;
+        try {
+          const page = await loadCategoryPage(src, skips.current[i], signal);
+          if (signal.aborted) return;
+          ok = true;
+          skips.current[i] += page.length;
+          const seen = new Set(lists.current[i].map((m) => m.imdbId));
+          const fresh = page.filter((m) => !seen.has(m.imdbId));
+          if (!fresh.length) done.current[i] = true;
+          lists.current = lists.current.map((l, j) => (j === i ? [...l, ...fresh] : l));
+          setView({ lists: lists.current, done: [...done.current] });
+        } catch {
+          // Fonte que falha nesta página: tenta de novo no próximo "Carregar mais".
+        }
+      }),
+    );
+    if (signal.aborted) return;
+    busy.current = false;
+    setLoading(false);
+    if (!ok) setFailed(true);
+  }, [category]);
+
+  useEffect(() => {
+    more();
+    return () => {
+      ac.current?.abort();
+      ac.current = null;
+      busy.current = false;
+    };
+  }, [more]);
+
+  const results = useMemo(() => {
+    const byType = (t: string) => {
+      const seen = new Set<string>();
+      return category.sources
+        .flatMap((s, i) => (s.type === t ? view.lists[i] : []))
+        .filter((m) => !seen.has(m.imdbId) && Boolean(seen.add(m.imdbId)));
+    };
+    const movies = byType("movie");
+    const series = byType("series");
+    const mixed: CatalogMeta[] = [];
+    for (let i = 0; i < Math.max(movies.length, series.length); i++) {
+      if (series[i]) mixed.push(series[i]);
+      if (movies[i]) mixed.push(movies[i]);
+    }
+    return mixed;
+  }, [category, view]);
+
+  const hasMore = view.done.some((d) => !d);
+
+  return (
+    <div>
+      <div className="space-y-3 px-6 pb-2 pt-3">
+        <div className="flex items-center gap-3">
+          <h2 className="text-2xl font-bold text-white">{category.label}</h2>
+          <button
+            type="button"
+            onClick={() => onCategory(null)}
+            className="flex items-center gap-1 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white/85 hover:bg-white/20"
+          >
+            <X className="h-3.5 w-3.5" />
+            Tirar filtro
+          </button>
+        </div>
+        <CategoryChips categories={categories} active={category} onPick={onCategory} />
+      </div>
+      {failed && results.length === 0 ? (
+        <div className="px-6 py-6 text-sm text-muted">
+          Não deu pra carregar essa categoria agora.{" "}
+          <button type="button" onClick={more} className="font-semibold text-secondary hover:underline">
+            Tentar de novo
+          </button>
+        </div>
+      ) : (
+        <ResultsGrid
+          results={results}
+          loading={loading}
+          loadingText="Carregando..."
+          hasMore={hasMore}
+          onMore={more}
+          {...h}
+        />
+      )}
     </div>
   );
 }
