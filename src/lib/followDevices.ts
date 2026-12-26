@@ -27,9 +27,9 @@ type Kind = "audioinput" | "audiooutput";
 export type WantedDevice = { deviceId: string; groupId: string };
 
 const VIRTUAL_IDS = new Set(["default", "communications", ""]);
-// Primeira olhada logo depois do aviso, depois mais duas pro Windows que
-// atualiza o padrão com atraso.
-const CHECK_DELAYS_MS = [400, 1500, 4000];
+// Primeira olhada logo depois do aviso, depois mais algumas pro Windows que
+// atualiza o padrão (e liga o mic do fone sem fio) com atraso.
+const CHECK_DELAYS_MS = [400, 1500, 4000, 8000, 15000];
 
 /** Qual aparelho real a call deveria usar agora (puro, testável). */
 export function pickWantedDevice(
@@ -58,6 +58,59 @@ function micTrack(room: Room): LocalAudioTrack | undefined {
     | undefined;
 }
 
+type FilterWithOutput = { followOutput?: (sinkId: string) => Promise<void> };
+
+/** A faixa crua do mic (a `mediaStreamTrack` pública é a do filtro, que nunca "termina"). */
+function rawMic(track: LocalAudioTrack): MediaStreamTrack | undefined {
+  return (track as unknown as { _mediaStreamTrack?: MediaStreamTrack })._mediaStreamTrack;
+}
+
+// O que a call está usando agora, pra Config > Voz e vídeo mostrar.
+export type CallDeviceLabels = { mic?: string; output?: string };
+let currentLabels: CallDeviceLabels = {};
+const labelListeners = new Set<(l: CallDeviceLabels) => void>();
+export function getCallDeviceLabels() {
+  return currentLabels;
+}
+export function onCallDeviceLabelsChange(cb: (l: CallDeviceLabels) => void) {
+  labelListeners.add(cb);
+  return () => {
+    labelListeners.delete(cb);
+  };
+}
+let refreshLabels: (() => void) | null = null;
+/** Config pede os rótulos atualizados quando abre (sem ficar consultando à toa). */
+export function requestCallDeviceLabels() {
+  refreshLabels?.();
+}
+function setLabels(next: CallDeviceLabels) {
+  if (next.mic === currentLabels.mic && next.output === currentLabels.output) return;
+  currentLabels = next;
+  labelListeners.forEach((cb) => cb(next));
+}
+
+function labelFor(
+  devices: MediaDeviceInfo[],
+  kind: Kind,
+  deviceId: string | undefined,
+  groupId: string | undefined,
+): string | undefined {
+  const ofKind = devices.filter((d) => d.kind === kind);
+  if (deviceId && !VIRTUAL_IDS.has(deviceId)) {
+    const d = ofKind.find((x) => x.deviceId === deviceId);
+    if (d) return d.label;
+  }
+  if (deviceId === "default" || !deviceId) {
+    if (groupId) {
+      const real = ofKind.find((x) => !VIRTUAL_IDS.has(x.deviceId) && x.groupId === groupId);
+      if (real) return real.label;
+    }
+    const def = ofKind.find((x) => x.deviceId === "default");
+    if (def) return def.label.replace(/^(Padrão|Default) - /, "");
+  }
+  return undefined;
+}
+
 /** Liga o acompanhamento; devolve a função que desliga. */
 export function followAudioDevices(room: Room, onSwitched?: () => void): () => void {
   const md = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
@@ -66,11 +119,15 @@ export function followAudioDevices(room: Room, onSwitched?: () => void): () => v
   let disposed = false;
   let timers: number[] = [];
   let running: Promise<void> = Promise.resolve();
-  // Evita reabrir o mic em loop se o navegador reportar um grupo diferente
-  // do esperado mesmo depois de reabrir.
-  let lastMicAttempt: { groupId: string; at: number } | null = null;
+  // Tentativas de reabrir o mic em cada leva de checagens (zera a cada aviso
+  // de aparelho): se o navegador insistir noutro aparelho, para de tentar.
+  let micAttempts = 0;
 
-  async function check() {
+  function roomCtx() {
+    return (room as unknown as { audioContext?: AudioContext & { sinkId?: unknown } }).audioContext;
+  }
+
+  async function check(labelsOnly = false) {
     if (disposed || room.state !== ConnectionState.Connected) return;
     let devices: MediaDeviceInfo[];
     try {
@@ -81,73 +138,103 @@ export function followAudioDevices(room: Room, onSwitched?: () => void): () => v
     if (disposed) return;
     const prefs = loadDevicePreferences();
     let switched = false;
-
-    // Saída (voz dos outros + áudio das telas). Com webAudioMix tudo toca
-    // pelo AudioContext da sala; o switchActiveDevice troca o sinkId dele e
-    // dos <audio> de cada pessoa.
-    const out = pickWantedDevice(devices, "audiooutput", prefs.audiooutput);
-    if (out) {
-      const ctx = (room as unknown as { audioContext?: AudioContext & { sinkId?: unknown } })
-        .audioContext;
-      const ctxSink = ctx && typeof ctx.sinkId === "string" ? ctx.sinkId : undefined;
-      const current = ctxSink ?? room.getActiveDevice("audiooutput");
-      if (current !== out.deviceId) {
-        try {
-          await room.switchActiveDevice("audiooutput", out.deviceId);
-          switched = true;
-        } catch (err) {
-          console.warn("[devices] saída", err);
-        }
-      }
-    }
-
-    // Microfone.
     const track = micTrack(room);
-    const mic = pickWantedDevice(devices, "audioinput", prefs.audioinput);
-    if (track && mic && !track.isUserProvided) {
-      const settings = track.getSourceTrackSettings();
-      const ended = track.mediaStreamTrack?.readyState === "ended";
-      const sameDevice = settings.groupId ? settings.groupId === mic.groupId : true;
-      const recentlyTried =
-        lastMicAttempt &&
-        lastMicAttempt.groupId === mic.groupId &&
-        Date.now() - lastMicAttempt.at < 10_000;
-      if ((!sameDevice || ended) && !recentlyTried) {
-        lastMicAttempt = { groupId: mic.groupId, at: Date.now() };
-        const wantsPreferred = mic.deviceId === prefs.audioinput;
-        try {
-          // Mesmas constraints de antes (cancelamento de eco etc.), só o
-          // aparelho muda. "ideal" e não "exact": se o aparelho sumir no
-          // meio, o navegador pega outro em vez de deixar sem mic. Mutado
-          // continua mutado (a faixa nova nasce desligada).
-          await track.restartTrack({
-            ...track.constraints,
-            deviceId: { ideal: wantsPreferred ? mic.deviceId : "default" },
-          });
-          switched = true;
-        } catch (err) {
-          console.warn("[devices] microfone", err);
+
+    if (!labelsOnly) {
+      // Saída (voz dos outros + áudio das telas). Com webAudioMix tudo toca
+      // pelo AudioContext da sala; o switchActiveDevice troca o sinkId dele e
+      // dos <audio> de cada pessoa.
+      const out = pickWantedDevice(devices, "audiooutput", prefs.audiooutput);
+      if (out) {
+        const ctx = roomCtx();
+        const ctxSink = ctx && typeof ctx.sinkId === "string" ? ctx.sinkId : undefined;
+        const current = ctxSink ?? room.getActiveDevice("audiooutput");
+        if (current !== out.deviceId) {
+          try {
+            await room.switchActiveDevice("audiooutput", out.deviceId);
+            switched = true;
+          } catch (err) {
+            console.warn("[devices] saída", err);
+          }
+        }
+        // O filtro de ruído do mic tem o próprio AudioContext: leva a saída
+        // dele junto, senão ele pode parar com o aparelho antigo.
+        const filter = track?.getProcessor() as FilterWithOutput | undefined;
+        await filter?.followOutput?.(out.deviceId);
+      }
+
+      // Microfone.
+      const mic = pickWantedDevice(devices, "audioinput", prefs.audioinput);
+      if (track && mic && !track.isUserProvided && micAttempts < 3) {
+        const settings = track.getSourceTrackSettings();
+        const raw = rawMic(track);
+        const ended = raw?.readyState === "ended";
+        // Aberto com o id real: compara o id. Aberto no "default" (como a
+        // call entra): não dá pra confiar em qual aparelho está por trás
+        // (o grupo pode não refletir a troca), então reabre no id real na
+        // primeira mudança de aparelho -- dali em diante compara o id.
+        const sameDevice =
+          !!settings.deviceId && !VIRTUAL_IDS.has(settings.deviceId) && settings.deviceId === mic.deviceId;
+        if (!sameDevice || ended) {
+          micAttempts += 1;
+          // Pede o aparelho pelo id real e com `exact`. Com "default" ou só
+          // "ideal" o Chromium prefere reaproveitar a captura que ainda está
+          // aberta (a do aparelho antigo) em vez de abrir o novo -- era por
+          // isso que no teste real a saída trocava e o mic não. Mesmas
+          // constraints de antes (cancelamento de eco etc.), só o aparelho
+          // muda. Mutado continua mutado (a faixa nova nasce desligada).
+          try {
+            await track.restartTrack({
+              ...track.constraints,
+              deviceId: { exact: mic.deviceId },
+            });
+            switched = true;
+          } catch (err) {
+            // Sumiu entre a lista e a abertura: não deixa sem mic.
+            console.warn("[devices] microfone", err);
+            try {
+              await track.restartTrack({ ...track.constraints, deviceId: { ideal: "default" } });
+              switched = true;
+            } catch (err2) {
+              console.warn("[devices] microfone (padrão)", err2);
+            }
+          }
         }
       }
     }
+
+    // Rótulos do que está em uso agora (Config mostra).
+    const ctx = roomCtx();
+    const sink = ctx && typeof ctx.sinkId === "string" ? ctx.sinkId : room.getActiveDevice("audiooutput");
+    const micSettings = track?.getSourceTrackSettings();
+    setLabels({
+      mic: track ? labelFor(devices, "audioinput", micSettings?.deviceId, micSettings?.groupId) : undefined,
+      output: labelFor(devices, "audiooutput", sink || "default", undefined),
+    });
 
     if (switched && !disposed) onSwitched?.();
   }
 
+  function enqueue(labelsOnly = false) {
+    const run = () => check(labelsOnly);
+    running = running.then(run, run);
+  }
+
   function schedule() {
+    micAttempts = 0;
     timers.forEach((t) => window.clearTimeout(t));
-    timers = CHECK_DELAYS_MS.map((ms) =>
-      window.setTimeout(() => {
-        running = running.then(check, check);
-      }, ms),
-    );
+    timers = CHECK_DELAYS_MS.map((ms) => window.setTimeout(() => enqueue(), ms));
   }
 
   md.addEventListener("devicechange", schedule);
+  const labels = () => enqueue(true);
+  refreshLabels = labels;
 
   return () => {
     disposed = true;
     timers.forEach((t) => window.clearTimeout(t));
+    if (refreshLabels === labels) refreshLabels = null;
     md.removeEventListener("devicechange", schedule);
+    setLabels({});
   };
 }

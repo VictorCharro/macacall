@@ -771,6 +771,22 @@ Ctrl+R.
   religa a entrada. Depois de trocar, `room.startAudio()` agora e 2 s
   depois. Sem opção nova em Config. Firefox/Safari (sem entrada `default`)
   ficam como antes.
+- **Mic no teste real (26/12, 03:42)**: tirou do cabo e pôs no dongle, a
+  saída trocou e o mic não. Mudanças: (1) o mic reabre pelo id real com
+  `exact` (com "default"/"ideal" o Chromium pode reaproveitar a captura que
+  ainda está aberta no aparelho antigo); se falhar, cai pro `default`.
+  (2) Mic aberto no "default" (como a call entra) reabre no id real na
+  primeira mudança de aparelho, sem confiar no `groupId`; dali em diante
+  compara o id. (3) O AudioContext do filtro de ruído (`MicNoiseProcessor
+  .followOutput`) leva a saída junto com a da call e é retomado: se ficasse
+  no aparelho que saiu, o filtro podia parar e o mic novo chegava mudo.
+  (4) Checagens até 15 s depois do aviso (fone sem fio liga o mic atrasado),
+  até 3 reaberturas por aviso, e "terminou" olha a faixa crua (a pública é a
+  do filtro, que nunca termina). (5) Config > Voz e vídeo mostra "Na call
+  agora: ..." embaixo de Microfone e Saída, e a lista atualiza quando um
+  aparelho entra/sai. O Linux de teste não reproduz a falha do mic (o
+  PulseAudio move a captura sozinho), então essas causas são as prováveis,
+  não confirmadas.
 - A saída escolhida em Config só é aplicada ao entrar se o aparelho existir;
   se aparecer depois, o acompanhamento troca pra ele.
 - **"Padrão do sistema" no meio da call matava o mic**: a preferência é `""`

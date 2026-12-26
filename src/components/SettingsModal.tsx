@@ -21,6 +21,12 @@ import {
 import { playSound, setSoundsEnabled, soundsEnabled } from "@/lib/sounds";
 import { ShortcutsTab } from "@/components/ShortcutsTab";
 import { useCall, type DeviceKind } from "@/components/CallProvider";
+import {
+  getCallDeviceLabels,
+  onCallDeviceLabelsChange,
+  requestCallDeviceLabels,
+  type CallDeviceLabels,
+} from "@/lib/followDevices";
 import { VIDEO_QUALITY_LABELS, VIDEO_QUALITY_ORDER } from "@/lib/callQuality";
 
 type DeviceOption = { deviceId: string; label: string };
@@ -42,7 +48,38 @@ function micErrorMessage(e: unknown) {
   return `Não consegui abrir o microfone pro teste de nível (${name || "erro desconhecido"}). Dá pra escolher os dispositivos abaixo mesmo assim.`;
 }
 
+/** O que a call está usando agora (lib/followDevices.ts). Atualiza quando
+ * algum aparelho muda, pra dar pra ver o fone novo assumir. */
+function useCallDeviceLabels() {
+  const [labels, setLabels] = useState<CallDeviceLabels>(getCallDeviceLabels);
+  useEffect(() => {
+    const off = onCallDeviceLabelsChange(setLabels);
+    requestCallDeviceLabels();
+    // Depois que a call troca de aparelho (até ~15 s depois do aviso).
+    const timers: number[] = [];
+    function onChange() {
+      timers.splice(0).forEach((t) => window.clearTimeout(t));
+      for (const ms of [1000, 3000, 6000, 10000, 17000]) {
+        timers.push(window.setTimeout(requestCallDeviceLabels, ms));
+      }
+    }
+    navigator.mediaDevices?.addEventListener?.("devicechange", onChange);
+    return () => {
+      off();
+      timers.forEach((t) => window.clearTimeout(t));
+      navigator.mediaDevices?.removeEventListener?.("devicechange", onChange);
+    };
+  }, []);
+  return labels;
+}
+
+function InUse({ label }: { label?: string }) {
+  if (!label) return null;
+  return <p className="mt-1 truncate text-xs text-muted">Na call agora: {label}</p>;
+}
+
 function VoiceVideoTab() {
+  const inUse = useCallDeviceLabels();
   const { devicePreferences, setDevicePreference, videoQuality, setVideoQuality } =
     useCall();
   const [mics, setMics] = useState<DeviceOption[]>([]);
@@ -86,6 +123,11 @@ function VoiceVideoTab() {
         if (!cancelled) setPermissionError(micErrorMessage(e));
       }
 
+      await listDevices();
+    }
+
+    // Fone ligado/desligado com as configurações abertas: atualiza a lista.
+    async function listDevices() {
       try {
         const all = await navigator.mediaDevices.enumerateDevices();
         if (cancelled) return;
@@ -110,8 +152,10 @@ function VoiceVideoTab() {
     }
 
     loadDevices();
+    navigator.mediaDevices?.addEventListener?.("devicechange", listDevices);
     return () => {
       cancelled = true;
+      navigator.mediaDevices?.removeEventListener?.("devicechange", listDevices);
       stopMeter();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     };
@@ -188,6 +232,7 @@ function VoiceVideoTab() {
                   </option>
                 ))}
               </select>
+              <InUse label={inUse.mic} />
             </div>
 
             <div>
@@ -227,6 +272,7 @@ function VoiceVideoTab() {
                     </option>
                   ))}
                 </select>
+                <InUse label={inUse.output} />
               </div>
             )}
 

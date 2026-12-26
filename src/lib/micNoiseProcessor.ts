@@ -70,6 +70,22 @@ export class MicNoiseProcessor implements TrackProcessor<Track.Kind.Audio> {
     this.source.connect(this.mono);
   };
 
+  /**
+   * Troca de fone no meio da call (lib/followDevices.ts): o AudioContext do
+   * filtro também tem uma saída (não toca nada, mas é o relógio dele). Se ela
+   * ficar no aparelho que sumiu ou deixou de ser o padrão, o filtro pode
+   * parar e o mic novo chega mudo pros outros. Leva a saída dele junto com a
+   * da call e garante que está rodando.
+   */
+  followOutput = async (sinkId: string) => {
+    const ctx = this.ctx as (AudioContext & { sinkId?: unknown; setSinkId?: (id: string) => Promise<void> }) | undefined;
+    if (!ctx || this.destroyed || ctx.state === "closed") return;
+    if (typeof ctx.setSinkId === "function" && ctx.sinkId !== sinkId) {
+      await ctx.setSinkId(sinkId).catch(() => {});
+    }
+    if (ctx.state !== "running") await ctx.resume().catch(() => {});
+  };
+
   destroy = async () => {
     this.destroyed = true;
     try {
