@@ -119,7 +119,15 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem(DEVICE_PREFS_KEY, JSON.stringify(next));
         return next;
       });
-      roomRef.current?.switchActiveDevice(kind, deviceId).catch(() => {});
+      // "Padrão do sistema" é "" na preferência. Pro mic/câmera o LiveKit
+      // pede o aparelho com `exact`, e `exact: ""` não acha nada (o mic
+      // morria ao voltar pro padrão no meio da call): mic vai pro "default"
+      // e câmera sem `exact` (qualquer uma).
+      const room = roomRef.current;
+      if (!room) return;
+      const toDefault = !deviceId && kind !== "audiooutput";
+      const target = toDefault && kind === "audioinput" ? "default" : deviceId;
+      room.switchActiveDevice(kind, target, !(toDefault && kind === "videoinput")).catch(() => {});
     },
     [],
   );

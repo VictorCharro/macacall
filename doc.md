@@ -722,6 +722,43 @@ Pedido do dono (15/12/2026): ao testar, a call muta e você passa a se ouvir.
 - Sem cancelamento de eco, testar com caixa de som pode dar microfonia: o
   texto pede fone.
 
+## Trocar ou ligar o fone no meio da call (sem Ctrl+R)
+
+Bug relatado em 26/12/2026: trocar o headset do dongle pro cabo, ou ligar o
+fone já dentro da call, deixava sem som (e o mic no aparelho antigo) até dar
+Ctrl+R.
+
+- **Causa**: o áudio da call (AudioContext da sala, `webAudioMix`) e o mic
+  abrem no aparelho que era o padrão naquela hora. Quando o Windows troca o
+  padrão, o que já está aberto não muda sozinho, e o LiveKit não reabre: pra
+  saída ele só troca se o aparelho em uso sumir, e pro mic nunca troca quando
+  só o padrão muda. O Windows ainda avisa "aparelho novo" antes de trocar o
+  padrão, então nem dá pra decidir na hora do aviso.
+- **Correção** (`src/lib/followDevices.ts`, ligado no `CallRoomRef` do
+  `CallLiveKitSession`): a cada `devicechange` olha de novo depois de 0,4 s,
+  1,5 s e 4 s. Aparelho desejado = o escolhido em Config se existir, senão o
+  padrão atual (entrada `default` do Chrome/Electron, achado pelo
+  `groupId`). Saída fora dele → `room.switchActiveDevice("audiooutput", id
+  real)` (troca o `sinkId` do AudioContext e dos `<audio>`). Mic noutro
+  aparelho (compara `groupId`) ou com a faixa encerrada →
+  `track.restartTrack()` com as mesmas constraints, só o `deviceId` muda
+  (`ideal`, nunca `exact`). Mutado continua mutado; o filtro de ruído só
+  religa a entrada. Depois de trocar, `room.startAudio()` agora e 2 s
+  depois. Sem opção nova em Config. Firefox/Safari (sem entrada `default`)
+  ficam como antes.
+- A saída escolhida em Config só é aplicada ao entrar se o aparelho existir;
+  se aparecer depois, o acompanhamento troca pra ele.
+- **"Padrão do sistema" no meio da call matava o mic**: a preferência é `""`
+  e o LiveKit pedia `exact: ""` (OverconstrainedError, faixa encerrada).
+  `setDevicePreference` agora manda `"default"` pro mic e câmera sem `exact`.
+- **Teste** (26/12, local): LiveKit 1.9.11 + 2 Electron 43 + PulseAudio com
+  fones simulados, imitando o Windows (aviso antes de trocar o padrão e sem
+  mover o que já está aberto). Versão antiga: som e mic presos no dongle.
+  Nova: dongle → cabo, fone ligado no meio (caixa → dongle), trocar mutado
+  (continua mutado), voz saindo pelo mic novo com DeepFilterNet, aparelho
+  escolhido em Config e volta pro padrão. Não testado com fone real no
+  Windows.
+
 ## Áudio da transmissão no app desktop (só os apps escolhidos)
 
 - Problema: o "loopback" do Electron/Chromium pega o som do PC inteiro,

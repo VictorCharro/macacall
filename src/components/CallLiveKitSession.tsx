@@ -42,6 +42,7 @@ import { MicNoiseProcessor, noiseFilterSupported, processorName, type NoiseEngin
 import { isMicTestRunning } from "@/lib/micTest";
 import { applySavedVolumes, setDeafenedVolumes, setVolumeRoom, watchCinemaVolumes } from "@/lib/volumes";
 import { loadDevicePreferences, type DevicePreferences } from "@/lib/devicePreferences";
+import { followAudioDevices } from "@/lib/followDevices";
 
 type ActiveCall = { roomId: string; roomName: string; href: string };
 
@@ -387,15 +388,42 @@ function CallDeviceSync({
 /** Stashes the connected Room instance in a ref so setDevicePreference (which
  * lives outside the LiveKitRoom subtree) can hot-swap devices mid-call, and
  * applies the saved speaker preference once on connect -- there's no
- * join-time prop for audio output like there is for audio/video input. */
+ * join-time prop for audio output like there is for audio/video input.
+ * Também liga o "seguir o fone novo" (lib/followDevices.ts): trocar de fone
+ * ou ligar o fone no meio da call muda saída e mic sozinho, sem Ctrl+R. */
 function CallRoomRef({ roomRef }: { roomRef: React.MutableRefObject<Room | null> }) {
   const room = useRoomContext();
 
   useEffect(() => {
     roomRef.current = room;
+    let cancelled = false;
     const speakerId = loadDevicePreferences().audiooutput;
-    if (speakerId) room.switchActiveDevice("audiooutput", speakerId).catch(() => {});
+    if (speakerId) {
+      // Só se o aparelho escolhido existir agora: um id que sumiu deixava a
+      // saída apontando pro nada. Se ele aparecer depois, o followAudioDevices
+      // troca pra ele.
+      navigator.mediaDevices
+        ?.enumerateDevices()
+        .then((devices) => {
+          if (cancelled) return;
+          if (devices.some((d) => d.kind === "audiooutput" && d.deviceId === speakerId)) {
+            room.switchActiveDevice("audiooutput", speakerId).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
+    // Depois de trocar de aparelho, religa o som dos outros (mesmo do botão
+    // "ativar o som"), agora e 2 s depois.
+    const kick = () => {
+      if (room.state === ConnectionState.Connected) room.startAudio().catch(() => {});
+    };
+    const stopFollowing = followAudioDevices(room, () => {
+      kick();
+      window.setTimeout(kick, 2000);
+    });
     return () => {
+      cancelled = true;
+      stopFollowing();
       roomRef.current = null;
     };
   }, [room, roomRef]);
