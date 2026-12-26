@@ -267,9 +267,9 @@ do app** -- o resto é secundário.
   Escolher filme/episódio vai pros streams como antes; "Voltar" dos streams
   reabre o catálogo na tela do título (`step.detail` -> `initialDetail`).
   **Categorias (26/12, pedido do dono):** dá pra escolher um gênero sem saber
-  o título (pra ter ideia do que ver): seção "Categorias" na página inicial
-  (botões, depois do "Continuar assistindo"), botão "Categorias" no topo
-  (abre a lista) e "Ver tudo" nas fileiras de gênero. A lista vem dos
+  o título (pra ter ideia do que ver): botão "Categorias" no topo (abre a
+  lista) e "Ver tudo" nas fileiras de gênero. Não tem bloco de categorias na
+  página inicial (o dono pediu pra tirar: o botão do topo já basta). A lista vem dos
   manifests dos addons instalados (`loadCategories` em `lib/cinemaCatalog.ts`):
   catálogos de filme/série com filtro `genre` (no Cinemeta, "Popular" de filmes
   tem 19 gêneros e de séries 22; o catálogo "New" usa anos no `genre` e fica

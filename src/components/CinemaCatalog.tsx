@@ -310,12 +310,6 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions, initial
               {recent.length > 0 && (
                 <ContinueRow recent={recent} onPick={(r) => openDetail(asMeta(r))} onForget={onForgetRecent} />
               )}
-              {categories.length > 0 && (
-                <section className="px-6">
-                  <h3 className="mb-2 text-lg font-bold text-white">Categorias</h3>
-                  <CategoryChips categories={categories} active={null} onPick={pickCategory} />
-                </section>
-              )}
               {rows === null || rows.length === 0 ? (
                 <RowSkeleton />
               ) : (
