@@ -285,9 +285,12 @@ do app** -- o resto é secundário.
   **Página inicial muda a cada abertura (26/12, pedido do dono):** o destaque
   sorteia 5 entre os 20 primeiros da 1ª fileira e as fileiras de gênero são 6
   sorteadas de `GENRE_POOL` (filme ou série), cada uma de uma das 2 primeiras
-  páginas do Cinemeta e embaralhada. As fileiras dos addons (Populares,
-  Recentes) e "em alta" continuam iguais. Não troca enquanto o catálogo está
-  aberto (pra nada mudar embaixo do mouse).
+  páginas do Cinemeta e embaralhada, intercaladas com as fileiras fixas
+  (Populares, Recentes, em alta), que também vêm embaralhadas (os mesmos
+  títulos populares, em outra ordem): a parte de cima da página muda também.
+  Sorteia ao abrir o catálogo (abrir o Cinema de novo = página nova); não troca
+  enquanto está aberto (pra nada mudar embaixo do mouse). Quem estava com o
+  app aberto antes de uma atualização precisa de Ctrl+R pra pegar o código novo.
   - **Dados:** fileiras em paralelo com prazo de 12 s cada (cache por URL);
     detalhes (`getDetails`) juntam a meta de todos os addons (base Cinemeta,
     sinopse de outro addon se tiver), com cache por título. O Cinemeta só tem

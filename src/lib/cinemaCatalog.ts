@@ -198,7 +198,8 @@ type RowSpec = {
 /**
  * Gêneros que podem virar fileira na página inicial. Cada vez que o catálogo
  * abre, sorteia alguns (filme ou série) e uma das 2 primeiras páginas de cada,
- * embaralhada: a página inicial muda e dá ideia de coisa nova pra ver.
+ * embaralhada, intercalados com as fileiras fixas (que também vêm
+ * embaralhadas): a página inicial muda e dá ideia de coisa nova pra ver.
  */
 const GENRE_POOL: [string, StremioType][] = [
   ["Action", "movie"],
@@ -260,6 +261,7 @@ async function rowSpecs(): Promise<RowSpec[]> {
               addon,
               type: c.type as StremioType,
               path: `catalog/${c.type}/${encodeURIComponent(c.id)}.json`,
+              shuffle: true,
             }),
           );
       } catch {
@@ -267,15 +269,16 @@ async function rowSpecs(): Promise<RowSpec[]> {
       }
     }),
   );
-  specs.push(...extra.flat());
-  specs.push(
-    { key: "top-movie", title: "Filmes em alta", addon: CINEMETA, type: "movie", path: "catalog/movie/top.json" },
-    { key: "top-series", title: "Séries em alta", addon: CINEMETA, type: "series", path: "catalog/series/top.json" },
-  );
+  const base: RowSpec[] = [
+    ...extra.flat(),
+    { key: "top-movie", title: "Filmes em alta", addon: CINEMETA, type: "movie", path: "catalog/movie/top.json", shuffle: true },
+    { key: "top-series", title: "Séries em alta", addon: CINEMETA, type: "series", path: "catalog/series/top.json", shuffle: true },
+  ];
+  const genres: RowSpec[] = [];
   for (const [g, type] of shuffle(GENRE_POOL).slice(0, HOME_GENRE_ROWS)) {
     const skip = Math.floor(Math.random() * 2) * CINEMETA_PAGE;
     const label = GENRE_PT[g] ?? g;
-    specs.push({
+    genres.push({
       key: `genre-${type}-${g}`,
       title: type === "series" ? (g === "Animation" ? "Animes e animações (séries)" : `${label} (séries)`) : label,
       addon: CINEMETA,
@@ -284,6 +287,12 @@ async function rowSpecs(): Promise<RowSpec[]> {
       genre: g,
       shuffle: true,
     });
+  }
+  // Intercala: uma fileira fixa (Populares, Recentes, em alta), uma de gênero
+  // sorteado... assim a parte de cima da página também muda a cada abertura.
+  for (let i = 0; i < Math.max(base.length, genres.length); i++) {
+    if (base[i]) specs.push(base[i]);
+    if (genres[i]) specs.push(genres[i]);
   }
   return specs;
 }
