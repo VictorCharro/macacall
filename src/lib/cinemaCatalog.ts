@@ -197,7 +197,7 @@ type RowSpec = {
 
 /**
  * Gêneros que podem virar fileira na página inicial. Cada vez que o catálogo
- * abre, sorteia alguns (filme ou série) e uma das 3 primeiras páginas de cada,
+ * abre, sorteia alguns (filme ou série) e uma das 2 primeiras páginas de cada,
  * embaralhada: a página inicial muda e dá ideia de coisa nova pra ver.
  */
 const GENRE_POOL: [string, StremioType][] = [
@@ -273,7 +273,7 @@ async function rowSpecs(): Promise<RowSpec[]> {
     { key: "top-series", title: "Séries em alta", addon: CINEMETA, type: "series", path: "catalog/series/top.json" },
   );
   for (const [g, type] of shuffle(GENRE_POOL).slice(0, HOME_GENRE_ROWS)) {
-    const skip = Math.floor(Math.random() * 3) * CINEMETA_PAGE;
+    const skip = Math.floor(Math.random() * 2) * CINEMETA_PAGE;
     const label = GENRE_PT[g] ?? g;
     specs.push({
       key: `genre-${type}-${g}`,

@@ -252,8 +252,8 @@ do app** -- o resto é secundário.
   (fundo, título, nota, ano, duração, gêneros, sinopse, Assistir / Mais
   informações, 5 bolinhas pra trocar), fileiras rolando pro lado (Continuar
   assistindo, catálogos dos outros addons primeiro, depois Filmes/Séries em
-  alta do Cinemeta e gêneros Ação, Comédia, Terror, Animação, Ficção
-  científica via `catalog/movie/top/genre=X`), prévia ao parar o mouse 450 ms
+  alta do Cinemeta e fileiras de gênero sorteadas, ver abaixo, via
+  `catalog/{tipo}/top/genre=X`), prévia ao parar o mouse 450 ms
   num pôster (portal, presa dentro do catálogo, some ao rolar) e tela do título
   (fundo, Assistir/Continuar, Trailer com som, sinopse, elenco, direção,
   gêneros; série com temporadas e episódios com imagem, data e sinopse, "parou
@@ -266,6 +266,28 @@ do app** -- o resto é secundário.
   Filmes / Séries e animes (anime no Cinemeta é `series`, não tem tipo próprio).
   Escolher filme/episódio vai pros streams como antes; "Voltar" dos streams
   reabre o catálogo na tela do título (`step.detail` -> `initialDetail`).
+  **Categorias (26/12, pedido do dono):** dá pra escolher um gênero sem saber
+  o título (pra ter ideia do que ver): seção "Categorias" na página inicial
+  (botões, depois do "Continuar assistindo"), botão "Categorias" no topo
+  (abre a lista) e "Ver tudo" nas fileiras de gênero. A lista vem dos
+  manifests dos addons instalados (`loadCategories` em `lib/cinemaCatalog.ts`):
+  catálogos de filme/série com filtro `genre` (no Cinemeta, "Popular" de filmes
+  tem 19 gêneros e de séries 22; o catálogo "New" usa anos no `genre` e fica
+  fora). Mesmo gênero em filme e série vira uma categoria só, traduzida pelo
+  `GENRE_PT`. Anime no Cinemeta é série com Animation, por isso a categoria se
+  chama "Animação e animes". O FenixFlix não tem filtro de gênero. Tela da
+  categoria (`CategoryView`): filmes e séries intercalados (mais populares
+  primeiro), abas Tudo / Filmes / Séries e animes (mesmo `ResultsGrid` da
+  busca), mais páginas ao rolar (`skip`, página do Cinemeta = 50; também tem
+  botão "Carregar mais"). Escolher categoria limpa a busca e digitar na busca
+  tira a categoria (um filtro por vez). Addon novo com filtro de gênero entra
+  sozinho na lista.
+  **Página inicial muda a cada abertura (26/12, pedido do dono):** o destaque
+  sorteia 5 entre os 20 primeiros da 1ª fileira e as fileiras de gênero são 6
+  sorteadas de `GENRE_POOL` (filme ou série), cada uma de uma das 2 primeiras
+  páginas do Cinemeta e embaralhada. As fileiras dos addons (Populares,
+  Recentes) e "em alta" continuam iguais. Não troca enquanto o catálogo está
+  aberto (pra nada mudar embaixo do mouse).
   - **Dados:** fileiras em paralelo com prazo de 12 s cada (cache por URL);
     detalhes (`getDetails`) juntam a meta de todos os addons (base Cinemeta,
     sinopse de outro addon se tiver), com cache por título. O Cinemeta só tem
