@@ -256,8 +256,17 @@ export function CinemaCatalog({ onPlay, recent, onForgetRecent, actions, initial
     clearTimeout(hideTimer.current);
   }, []);
 
+  // Destaque: 5 títulos sorteados entre os 20 primeiros da 1ª fileira (muda a cada abertura).
+  const [seed] = useState(() => Math.random());
   const first = rows?.[0]?.items;
-  const featured = useMemo(() => (first ?? []).slice(0, 5), [first]);
+  const featured = useMemo(() => {
+    const pool = (first ?? []).slice(0, 20);
+    if (pool.length <= 5) return pool;
+    const start = Math.floor(seed * pool.length);
+    return Array.from({ length: 5 }, (_, i) => pool[(start + i * 3) % pool.length]).filter(
+      (m, i, a) => a.findIndex((x) => x.imdbId === m.imdbId) === i,
+    );
+  }, [first, seed]);
 
   return (
     <div ref={rootRef} className="relative flex h-full min-h-0 flex-col bg-card">

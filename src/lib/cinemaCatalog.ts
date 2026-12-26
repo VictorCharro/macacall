@@ -184,15 +184,55 @@ function toMeta(m: RawMeta, type: StremioType): CatalogMeta | null {
 
 /* --------------------------------- fileiras -------------------------------- */
 
-type RowSpec = { key: string; title: string; addon: AddonRef; type: StremioType; path: string; genre?: string };
+type RowSpec = {
+  key: string;
+  title: string;
+  addon: AddonRef;
+  type: StremioType;
+  path: string;
+  genre?: string;
+  /** Embaralha os itens (fileiras sorteadas, pra variar a cada abertura). */
+  shuffle?: boolean;
+};
 
-const GENRES: [string, string][] = [
-  ["Action", "Ação"],
-  ["Comedy", "Comédia"],
-  ["Horror", "Terror"],
-  ["Animation", "Animação"],
-  ["Sci-Fi", "Ficção científica"],
+/**
+ * Gêneros que podem virar fileira na página inicial. Cada vez que o catálogo
+ * abre, sorteia alguns (filme ou série) e uma das 3 primeiras páginas de cada,
+ * embaralhada: a página inicial muda e dá ideia de coisa nova pra ver.
+ */
+const GENRE_POOL: [string, StremioType][] = [
+  ["Action", "movie"],
+  ["Comedy", "movie"],
+  ["Horror", "movie"],
+  ["Thriller", "movie"],
+  ["Animation", "movie"],
+  ["Sci-Fi", "movie"],
+  ["Drama", "movie"],
+  ["Romance", "movie"],
+  ["Crime", "movie"],
+  ["Adventure", "movie"],
+  ["Fantasy", "movie"],
+  ["Mystery", "movie"],
+  ["Family", "movie"],
+  ["Animation", "series"],
+  ["Thriller", "series"],
+  ["Comedy", "series"],
+  ["Crime", "series"],
+  ["Sci-Fi", "series"],
+  ["Horror", "series"],
 ];
+const HOME_GENRE_ROWS = 6;
+/** Tamanho da página do Cinemeta (o `skip` anda de 50 em 50). */
+const CINEMETA_PAGE = 50;
+
+function shuffle<T>(a: T[]): T[] {
+  const r = [...a];
+  for (let i = r.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [r[i], r[j]] = [r[j], r[i]];
+  }
+  return r;
+}
 
 const rowCache = new Map<string, CatalogMeta[]>();
 
@@ -232,14 +272,17 @@ async function rowSpecs(): Promise<RowSpec[]> {
     { key: "top-movie", title: "Filmes em alta", addon: CINEMETA, type: "movie", path: "catalog/movie/top.json" },
     { key: "top-series", title: "Séries em alta", addon: CINEMETA, type: "series", path: "catalog/series/top.json" },
   );
-  for (const [g, label] of GENRES) {
+  for (const [g, type] of shuffle(GENRE_POOL).slice(0, HOME_GENRE_ROWS)) {
+    const skip = Math.floor(Math.random() * 3) * CINEMETA_PAGE;
+    const label = GENRE_PT[g] ?? g;
     specs.push({
-      key: `genre-${g}`,
-      title: label,
+      key: `genre-${type}-${g}`,
+      title: type === "series" ? (g === "Animation" ? "Animes e animações (séries)" : `${label} (séries)`) : label,
       addon: CINEMETA,
-      type: "movie",
-      path: `catalog/movie/top/genre=${encodeURIComponent(g)}.json`,
+      type,
+      path: `catalog/${type}/top/genre=${encodeURIComponent(g)}${skip ? `&skip=${skip}` : ""}.json`,
       genre: g,
+      shuffle: true,
     });
   }
   return specs;
@@ -264,8 +307,7 @@ export async function loadRows(signal: AbortSignal, onUpdate: (rows: CatalogRow[
           const data = await fetchJson<{ metas?: RawMeta[] }>(url, withTimeout(signal, ROW_DEADLINE_MS));
           items = (data.metas ?? [])
             .map((m) => toMeta(m, s.type))
-            .filter((x): x is CatalogMeta => x !== null)
-            .slice(0, ROW_MAX);
+            .filter((x): x is CatalogMeta => x !== null);
           rowCache.set(url, items);
         }
         if (s.addon.url !== CINEMETA.url) {
@@ -273,7 +315,7 @@ export async function loadRows(signal: AbortSignal, onUpdate: (rows: CatalogRow[
             if (!localized.has(m.imdbId)) localized.set(m.imdbId, { name: m.name, description: m.description });
           }
         }
-        got[i] = { key: s.key, title: s.title, items, genre: s.genre };
+        got[i] = { key: s.key, title: s.title, items: (s.shuffle ? shuffle(items) : items).slice(0, ROW_MAX), genre: s.genre };
       } catch {
         got[i] = null;
       }
